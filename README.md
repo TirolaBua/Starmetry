@@ -27,17 +27,17 @@ on the tablet, nothing to type – you scan a QR code.
    **More info → Run anyway**.
 4. **Windows asks whether Starmetry may use the network:** allow it for
    **private networks**. Otherwise the tablet cannot reach your PC.
-5. Your browser opens the setup page. It finds your Star Citizen folder, turns on
-   telemetry in the game settings, and shows a QR code.
+5. Your browser opens **Settings** (the ⚙ gear at the top). It finds your Star Citizen
+   folder, turns on telemetry in the game settings, and shows the QR code for the tablet.
 6. Restart Star Citizen if it was running.
 
 ## Start and stop
 
 - **Start:** the **Starmetry** icon on your desktop or in the Start menu. Starmetry
   then runs in the background and your browser opens it.
-- **Stop:** Settings → **Quit Starmetry**.
-- **Start with Windows** (optional): Settings → Starmetry → **Turn on**. Starmetry then
-  starts when you sign in to Windows. Turn it off the same way.
+- **Stop:** ⚙ Settings → Advanced → **Quit Starmetry**.
+- **Start with Windows** (optional): tick **Start with Windows** in ⚙ Settings. Starmetry
+  then starts when you sign in to Windows.
 - Starmetry runs only once. Opening it again shows that it is already running.
 
 ## Updates
@@ -49,18 +49,18 @@ page reconnects on its own.
 
 - Every update is signed. A package with a wrong signature is not installed.
 - If a new version does not start, Starmetry goes back to the previous one.
-- You can turn off the automatic check in Settings → Updates, or check by hand with **Check now**.
+- You can turn off the automatic check in ⚙ Settings → Updates, or check by hand with **Check now**
+  (at most every 2 minutes).
 - **Coming from 0.18.x or older:** run the newer `Starmetry-Setup-<version>.exe` once.
 
 ## Connect a tablet
 
-1. On the PC, open the **Starmetry** icon. The QR code is on the start page.
+1. On the PC, open the **Starmetry** icon and tap the **⚙** gear. The QR code is in Settings.
 2. Scan it with the tablet's camera and open the link.
 3. Optional: add the page to the tablet's home screen.
 
-Lost the QR code? Open the Starmetry icon, or type `localhost:5090` in your browser on
-the PC. Any tablet that is already connected can also show the code: tap **Connect**
-in the menu.
+Lost the QR code? Open the Starmetry icon, or type `localhost:5090/settings` in your browser
+on the PC. Any tablet that is already connected can also show the code: tap **⚙**.
 
 ## Keep the tablet screen on
 
@@ -84,7 +84,7 @@ The **⛶** button switches to full screen.
 Starmetry only answers devices in your local network. No game or personal data is
 sent anywhere. The only connection to the internet is the update check: Starmetry asks
 GitHub (`api.github.com`) for the newest release and downloads it when you confirm an
-update. You can turn the check off in Settings → Updates.
+update. You can turn the check off in ⚙ Settings → Updates.
 
 ## License notices
 
