@@ -7,8 +7,9 @@ lights, power, turrets …) with a tap.
 It runs on your gaming PC. The tablet only needs a web browser: nothing to install
 on the tablet, nothing to type – you scan a QR code.
 
-> **Status:** No public release yet. Download links will appear under
-> [Releases](https://github.com/TirolaBua/Starmetry/releases) once version 1.0 is out.
+> **Status:** Preview. Grab the newest version under
+> [Releases](https://github.com/TirolaBua/Starmetry/releases). There is no automatic
+> update yet – to update, run the newer setup (your settings are kept).
 
 ## Requirements
 
@@ -18,50 +19,56 @@ on the tablet, nothing to type – you scan a QR code.
 ## Install
 
 1. Download `Starmetry-Setup-<version>.exe` from the
-   [latest release](https://github.com/TirolaBua/Starmetry/releases/latest).
-2. Double-click it. Windows asks once for administrator rights – this is needed to
-   install the background service and to let the tablet through the Windows firewall.
+   [releases](https://github.com/TirolaBua/Starmetry/releases).
+2. Double-click it. No administrator rights are needed – Starmetry is installed for
+   your Windows user only.
 3. **“Windows protected your PC”?** Starmetry is not signed with a paid code-signing
-   certificate, so Windows SmartScreen shows “Unknown publisher”. Click
+   certificate, so Windows SmartScreen may show “Unknown publisher”. Click
    **More info → Run anyway**.
-4. Your browser opens the setup page. It finds your Star Citizen folder, turns on
+4. **Windows asks whether Starmetry may use the network:** allow it for
+   **private networks**. Otherwise the tablet cannot reach your PC.
+5. Your browser opens the setup page. It finds your Star Citizen folder, turns on
    telemetry in the game settings, and shows a QR code.
-5. Restart Star Citizen if it was running.
+6. Restart Star Citizen if it was running.
 
-Starmetry now runs in the background and starts with Windows. Updates are installed
-from the Starmetry menu – no administrator rights needed.
+## Start and stop
+
+- **Start:** the **Starmetry** icon on your desktop or in the Start menu. Starmetry
+  then runs in the background and your browser opens it.
+- **Stop:** Settings → **Quit Starmetry**.
+- Starmetry does not start automatically with Windows – click the icon before you play.
 
 ## Connect a tablet
 
-1. On the PC, open the **Starmetry** icon on your desktop (or in the Start menu),
-   or type `localhost:5090` in your browser.
-2. Scan the QR code with the tablet's camera and open the link.
+1. On the PC, open the **Starmetry** icon. The QR code is on the start page.
+2. Scan it with the tablet's camera and open the link.
 3. Optional: add the page to the tablet's home screen.
 
-Lost the QR code? Open the **Starmetry** icon on your desktop, or type
-`localhost:5090` in your browser. Any tablet that is already connected can also
-show the code: tap **Connect** in the menu.
+Lost the QR code? Open the Starmetry icon, or type `localhost:5090` in your browser on
+the PC. Any tablet that is already connected can also show the code: tap **Connect**
+in the menu.
 
 ## Keep the tablet screen on
 
 Tap the **☾** button at the top right until it shows **☀ awake**. If the screen
 still turns off, set the tablet's auto-lock (screen timeout) to **Never** while you play.
+The **⛶** button switches to full screen.
 
 ## Troubleshooting
 
 | Problem | What to do |
 |---|---|
-| The tablet can't open the page | Make sure tablet and PC are in the same network (not a guest Wi-Fi). Open the Starmetry icon on the PC and scan the QR code again – the PC's address may have changed. |
+| The tablet can't open the page | Make sure tablet and PC are in the same network (not a guest Wi-Fi). Check that Starmetry runs (open the icon). Scan the QR code again – the PC's address may have changed. If you blocked Starmetry in the Windows firewall prompt, allow it under Windows Security → Firewall → *Allow an app through firewall*. |
 | “no connection to game” | Start Star Citizen. If you just installed Starmetry, restart the game once so the telemetry settings take effect. |
 | “please log in” | The game is running, but no character is loaded yet. |
 | A button does nothing in game | Star Citizen's telemetry interface is new; some actions are not supported by the game yet. |
+| Update Starmetry | Run the newer `Starmetry-Setup-<version>.exe`. It closes the running Starmetry and keeps your settings. |
 | Remove Starmetry | Windows Settings → Apps → Installed apps → Starmetry → Uninstall. |
 
 ## Privacy
 
-Starmetry only answers devices in your local network. Once an hour it asks GitHub
-whether a new version is available (an anonymous request to `api.github.com`);
-no game or personal data is sent anywhere.
+Starmetry only answers devices in your local network. No game or personal data is
+sent anywhere.
 
 ## License notices
 
