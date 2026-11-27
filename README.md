@@ -8,8 +8,8 @@ It runs on your gaming PC. The tablet only needs a web browser: nothing to insta
 on the tablet, nothing to type – you scan a QR code.
 
 > **Status:** Preview. Grab the newest version under
-> [Releases](https://github.com/TirolaBua/Starmetry/releases). There is no automatic
-> update yet – to update, run the newer setup (your settings are kept).
+> [Releases](https://github.com/TirolaBua/Starmetry/releases). From version 0.19.1 on,
+> Starmetry updates itself with one click (see [Updates](#updates)).
 
 ## Requirements
 
@@ -36,7 +36,21 @@ on the tablet, nothing to type – you scan a QR code.
 - **Start:** the **Starmetry** icon on your desktop or in the Start menu. Starmetry
   then runs in the background and your browser opens it.
 - **Stop:** Settings → **Quit Starmetry**.
-- Starmetry does not start automatically with Windows – click the icon before you play.
+- **Start with Windows** (optional): Settings → Starmetry → **Turn on**. Starmetry then
+  starts when you sign in to Windows. Turn it off the same way.
+- Starmetry runs only once. Opening it again shows that it is already running.
+
+## Updates
+
+Starmetry checks for a new version when it starts and once an hour. A new version
+appears as a small **⬆ badge** at the top right – on the PC and on the tablet. Tap it,
+confirm, and Starmetry downloads and installs the update and restarts by itself; the
+page reconnects on its own.
+
+- Every update is signed. A package with a wrong signature is not installed.
+- If a new version does not start, Starmetry goes back to the previous one.
+- You can turn off the automatic check in Settings → Updates, or check by hand with **Check now**.
+- **Coming from 0.18.x or older:** run the newer `Starmetry-Setup-<version>.exe` once.
 
 ## Connect a tablet
 
@@ -62,13 +76,15 @@ The **⛶** button switches to full screen.
 | “no connection to game” | Start Star Citizen. If you just installed Starmetry, restart the game once so the telemetry settings take effect. |
 | “please log in” | The game is running, but no character is loaded yet. |
 | A button does nothing in game | Star Citizen's telemetry interface is new; some actions are not supported by the game yet. |
-| Update Starmetry | Run the newer `Starmetry-Setup-<version>.exe`. It closes the running Starmetry and keeps your settings. |
-| Remove Starmetry | Windows Settings → Apps → Installed apps → Starmetry → Uninstall. |
+| Update Starmetry | Tap the ⬆ badge (from 0.19.1 on). Or run the newer `Starmetry-Setup-<version>.exe` – it closes the running Starmetry and keeps your settings. |
+| Remove Starmetry | Windows Settings → Apps → Installed apps → Starmetry → Uninstall. This removes everything, including settings and recordings. |
 
 ## Privacy
 
 Starmetry only answers devices in your local network. No game or personal data is
-sent anywhere.
+sent anywhere. The only connection to the internet is the update check: Starmetry asks
+GitHub (`api.github.com`) for the newest release and downloads it when you confirm an
+update. You can turn the check off in Settings → Updates.
 
 ## License notices
 
