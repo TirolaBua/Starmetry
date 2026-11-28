@@ -64,9 +64,10 @@ on the PC. Any tablet that is already connected can also show the code: tap **�
 
 ## Keep the tablet screen on
 
-Tap the **☾** button at the top right until it shows **☀ awake**. If the screen
+Starmetry keeps the screen on by itself after your first tap. To check or switch it, open
+**⚙ Settings** – the button at the top right shows **☀ awake** when it is on. If the screen
 still turns off, set the tablet's auto-lock (screen timeout) to **Never** while you play.
-The **⛶** button switches to full screen.
+The **⛶** button at the top right of every page switches to full screen.
 
 ## Troubleshooting
 
