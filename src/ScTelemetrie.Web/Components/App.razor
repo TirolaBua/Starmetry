@@ -1,0 +1,48 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <ResourcePreloader />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="icon" type="image/png" href="@Assets["favicon.png"]" />
+    <link rel="stylesheet" href="@Assets["Starmetry.styles.css"]" />
+    <ImportMap />
+    @if (!string.IsNullOrEmpty(token))
+    {
+        @* app.js appends the token when switching to the PC name (there is no cookie there yet) *@
+        <meta name="sct-token" content="@token" />
+    }
+    <HeadOutlet @rendermode="InteractiveServer" />
+</head>
+
+<body>
+    <Routes @rendermode="InteractiveServer" IsLocal="@isLocal" />
+    <ReconnectModal />
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script src="@Assets["lib/nosleep/NoSleep.min.js"]"></script>
+    <script src="@Assets["app.js"]"></script>
+</body>
+
+</html>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    // Determined on the server during the first (static) render and passed to the
+    // interactive root. Parameters of server components are protected by the
+    // framework and cannot be changed in the browser.
+    private bool isLocal;
+    private string? token;
+
+    [Inject] private SettingsStore Store { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        isLocal = ScTelemetrie.Core.Security.NetworkPolicy.IsLoopback(HttpContext?.Connection.RemoteIpAddress);
+        // only clients that AccessMiddleware let through see the page – they already know the token
+        token = string.IsNullOrEmpty(Store.Current.AccessToken) ? null : Store.Current.AccessToken;
+    }
+}

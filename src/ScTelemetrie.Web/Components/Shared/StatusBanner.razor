@@ -1,0 +1,39 @@
+@if (Hub.State != LinkState.Streaming)
+{
+    <div class="banner banner-@Hub.State.ToString().ToLowerInvariant()">
+        <strong>@Title</strong>
+        @if (!string.IsNullOrEmpty(Hub.StatusMessage))
+        {
+            <span> – @Hub.StatusMessage</span>
+        }
+        @if (Hub.State is LinkState.Waiting or LinkState.Connecting or LinkState.Error && Hub.Channel is not null)
+        {
+            <div class="hint">
+                @if (Hub.GameRunning == false)
+                {
+                    <span>Star Citizen is not running right now.</span><br />
+                }
+                Target: <code>@Hub.Endpoint</code> (port from @Hub.PortSource). The stream only starts once the character has spawned.
+                @if (!(Hub.Channel.LoadUserCfg() is { Exists: true } cfg && cfg.TelemetryOn))
+                {
+                    <br />
+                    <span>Telemetry is not enabled in <code>@(Hub.Channel.Name)\USER.cfg</code> (PTU: <code>server.game.telemetry.enabled = 1</code>, LIVE/HOTFIX: <code>grpc.client.server.enabled = 1</code>).</span>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public TelemetryHub Hub { get; set; } = default!;
+
+    private string Title => Hub.State switch
+    {
+        LinkState.NoChannel => "No channel found",
+        LinkState.LoadingSchema => "Loading schema",
+        LinkState.Connecting => "Connecting to the game",
+        LinkState.Waiting => "Game not reachable",
+        LinkState.Error => "Error",
+        _ => "",
+    };
+}

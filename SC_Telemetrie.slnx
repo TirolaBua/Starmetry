@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ScTelemetrie.Core/ScTelemetrie.Core.csproj" />
+    <Project Path="src/ScTelemetrie.Web/ScTelemetrie.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ScTelemetrie.Tests/ScTelemetrie.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/ScTelemetrie.Tool/ScTelemetrie.Tool.csproj" />
+  </Folder>
+</Solution>

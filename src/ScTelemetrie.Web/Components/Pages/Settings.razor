@@ -1,0 +1,276 @@
+﻿@page "/settings"
+@inject SettingsStore Store
+@inject TelemetryHub Hub
+@inject IHostApplicationLifetime Lifetime
+@inject UpdateService Updates
+@implements IDisposable
+
+<PageTitle>Starmetry – Settings</PageTitle>
+
+@* Version number at the very top.
+   The awake button to the right of it; app.js sets its content *@
+<div class="settings-top">
+    <p class="version-line">Starmetry <strong>@SelfUpdater.Version</strong></p>
+    <button type="button" class="btn small wake" data-wake>☾</button>
+</div>
+
+@* Updates on all devices, the rest only on the gaming PC *@
+<section class="group form">
+    <h2>Updates</h2>
+    <p class="@UpdateClass">@UpdateLine</p>
+    <div class="row">
+        @* At most every 2 minutes, remaining time in the button *@
+        <button class="btn" @onclick="() => Updates.CheckNow()" disabled="@(Updates.Busy || Updates.ManualCheckWait > TimeSpan.Zero)">@CheckNowText</button>
+        @if (Updates.Available is { } offer && !Updates.Busy)
+        {
+            <button class="btn @(updateArmed ? "armed" : "primary")" @onclick="InstallUpdate">
+                @(updateArmed ? $"Confirm: update to {ReleaseInfo.Format(offer.Version)}" : $"Update to {ReleaseInfo.Format(offer.Version)}")
+            </button>
+        }
+    </div>
+    @if (IsLocal)
+    {
+        <label class="row check">
+            <input type="checkbox" checked="@checkUpdates" @onchange="SetCheckUpdates" />
+            <span>Check for updates automatically (at start and once an hour)</span>
+        </label>
+    }
+</section>
+
+@if (IsLocal)
+{
+    @* Start with Windows as a simple checkbox, right after the updates *@
+    <section class="group form">
+        <label class="row check">
+            <input type="checkbox" checked="@(autostart == AutostartState.On)" disabled="@(autostart == AutostartState.NotSupported)" @onchange="ToggleAutostart" />
+            <span>Start with Windows</span>
+            @if (autostart == AutostartState.DisabledInTaskManager)
+            {
+                <span class="muted small">(disabled in Task Manager – tick to turn it on again)</span>
+            }
+        </label>
+        @if (autostartError is not null)
+        {
+            <p class="warn">@autostartError</p>
+        }
+    </section>
+
+    @* Star Citizen folder + telemetry – last part of Basic before the QR code *@
+    <ScFolderSetup />
+}
+
+@* QR code for the tablet – on all devices *@
+<ConnectTablet />
+
+@if (!IsLocal)
+{
+    <p class="muted small">More settings on the gaming PC itself (http://localhost:@Store.Current.HttpPort/settings).</p>
+}
+else
+{
+    @* Everything else is expandable *@
+    <details class="advanced">
+        <summary>Advanced</summary>
+
+        <section class="group form">
+            <h2>Connection to the game</h2>
+            <p class="muted small">
+                Port per channel. Empty = from USER.cfg (grpc.client.server.port or .address), otherwise @AppSettings.DefaultGamePort.
+            </p>
+            @foreach (var c in Hub.Channels)
+            {
+                <div class="row">
+                    <label class="lbl">@c.Name</label>
+                    <input class="input narrow" type="number" placeholder="@(c.LoadUserCfg().Port?.ToString() ?? AppSettings.DefaultGamePort.ToString())"
+                           value="@(ports.TryGetValue(c.Name, out var p) ? p.ToString() : "")"
+                           @onchange="e => SetPort(c.Name, e.Value?.ToString())" />
+                </div>
+            }
+        </section>
+
+        <section class="group form">
+            <h2>Interface</h2>
+            <div class="row">
+                <label class="lbl">Updates per second</label>
+                <input class="input narrow" type="number" min="1" max="30" @bind="ups" />
+                <span class="muted small">applies to newly opened pages</span>
+            </div>
+            <div class="row">
+                <label class="lbl">Missing elements</label>
+                <select class="input" @bind="defaultBehavior">
+                    <option value="@MissingBehavior.Disable">grey out</option>
+                    <option value="@MissingBehavior.Hide">hide</option>
+                </select>
+            </div>
+            <details>
+                <summary>Set per element</summary>
+                @foreach (var t in UiCatalog.Tiles)
+                {
+                    <div class="row">
+                        <label class="lbl wide">@t.Group · @t.Label <span class="muted small">@t.Path</span></label>
+                        <select class="input" value="@(behavior.TryGetValue(t.Id, out var b) ? b.ToString() : "")"
+                                @onchange="e => SetBehavior(t.Id, e.Value?.ToString())">
+                            <option value="">Default</option>
+                            <option value="@MissingBehavior.Disable">grey out</option>
+                            <option value="@MissingBehavior.Hide">hide</option>
+                        </select>
+                    </div>
+                }
+            </details>
+        </section>
+
+        <section class="group form">
+            <h2>Access</h2>
+            <p class="muted small">The page is only reachable from private networks. With a token, tablets must open the page once with <code>?token=…</code>.</p>
+            <div class="row">
+                <label class="lbl">Token</label>
+                <input class="input" @bind="token" placeholder="empty = no token" />
+            </div>
+        </section>
+
+        <section class="group form">
+            <h2>Starmetry</h2>
+            <p class="muted small">Starmetry runs in the background. Start it again with the Starmetry icon on the desktop or in the Start menu.</p>
+            <button class="btn @(quitArmed ? "armed" : "danger")" @onclick="Quit">@(quitArmed ? "Confirm: quit Starmetry" : "Quit Starmetry")</button>
+        </section>
+
+        <div class="row">
+            <button class="btn primary" @onclick="SaveAll">Save</button>
+            @if (saved)
+            {
+                <span class="ok">saved</span>
+            }
+        </div>
+    </details>
+}
+
+@code {
+    [CascadingParameter(Name = "IsLocal")] private bool IsLocal { get; set; }
+
+
+    private Dictionary<string, int> ports = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, MissingBehavior> behavior = new();
+    private MissingBehavior defaultBehavior;
+    private int ups;
+    private string token = "";
+    private bool saved;
+    private bool quitArmed;
+    private bool updateArmed;
+    private bool checkUpdates;
+    private AutostartState autostart;
+    private string? autostartError;
+
+    private string UpdateLine
+    {
+        get
+        {
+            if (Updates.Busy) return "Update: " + Updates.StageText;
+            if (Updates.Stage == UpdateStage.Failed && Updates.StatusText is { } err) return err;
+            if (Updates.Available is { } r) return $"Version {ReleaseInfo.Format(r.Version)} is available.";
+            var checkedAt = Updates.LastCheckUtc is { } t ? $" (checked {t.ToLocalTime():HH:mm})" : "";
+            return (Updates.StatusText ?? "Not checked yet.") + checkedAt;
+        }
+    }
+
+    private string CheckNowText => Updates.ManualCheckWait is { } w && w > TimeSpan.Zero
+        ? $"Check now ({(int)w.TotalMinutes}:{w.Seconds:00})"
+        : "Check now";
+
+    private string UpdateClass => Updates.Stage == UpdateStage.Failed ? "warn"
+        : Updates.Available is not null ? "ok" : "muted";
+
+    private void InstallUpdate()
+    {
+        if (!updateArmed) { updateArmed = true; return; }
+        updateArmed = false;
+        _ = Updates.InstallAsync();
+    }
+
+    private void SetCheckUpdates(ChangeEventArgs e)
+    {
+        if (!IsLocal) return;
+        checkUpdates = e.Value is true;
+        Store.Update(s => s.CheckForUpdates = checkUpdates);
+    }
+
+    private void ToggleAutostart(ChangeEventArgs e) => SetAutostart(e.Value is true);
+
+    private void SetAutostart(bool on)
+    {
+        if (!IsLocal || !OperatingSystem.IsWindows()) return;
+        autostartError = null;
+        try
+        {
+            if (on) Autostart.Enable(); else Autostart.Disable();
+        }
+        catch (Exception ex)
+        {
+            autostartError = "Could not change autostart: " + ex.Message;
+        }
+        autostart = Autostart.State;
+    }
+
+    private void OnUpdatesChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // count down the remaining time of "Check now" visibly
+    private Timer? _tick;
+    private bool _wasWaiting;
+
+    public void Dispose()
+    {
+        Updates.Changed -= OnUpdatesChanged;
+        _tick?.Dispose();
+    }
+
+    // the app is quit here (only on the PC itself)
+    private void Quit()
+    {
+        if (!IsLocal) return;
+        if (!quitArmed) { quitArmed = true; return; }
+        Lifetime.StopApplication();
+    }
+
+    protected override void OnInitialized()
+    {
+        var s = Store.Current;
+        ports = new(s.PortOverrides, StringComparer.OrdinalIgnoreCase);
+        behavior = new(s.ElementBehavior);
+        defaultBehavior = s.DefaultMissingBehavior;
+        ups = s.UiUpdatesPerSecond;
+        token = s.AccessToken;
+        checkUpdates = s.CheckForUpdates;
+        autostart = Autostart.State;
+        Updates.Changed += OnUpdatesChanged;
+        _tick = new Timer(_ =>
+        {
+            if (Updates.ManualCheckWait > TimeSpan.Zero || _wasWaiting) _ = InvokeAsync(StateHasChanged);
+            _wasWaiting = Updates.ManualCheckWait > TimeSpan.Zero;
+        }, null, 1000, 1000);
+    }
+
+    private void SetPort(string channel, string? value)
+    {
+        if (int.TryParse(value, out var p) && p is > 0 and < 65536) ports[channel] = p;
+        else ports.Remove(channel);
+    }
+
+    private void SetBehavior(string id, string? value)
+    {
+        if (Enum.TryParse<MissingBehavior>(value, out var b)) behavior[id] = b;
+        else behavior.Remove(id);
+    }
+
+    private void SaveAll()
+    {
+        if (!IsLocal) return; // blocked on the server, not just hidden
+        Store.Update(s =>
+        {
+            s.PortOverrides = new(ports, StringComparer.OrdinalIgnoreCase);
+            s.ElementBehavior = new(behavior);
+            s.DefaultMissingBehavior = defaultBehavior;
+            s.UiUpdatesPerSecond = Math.Clamp(ups, 1, 30);
+            s.AccessToken = token.Trim();
+        });
+        saved = true;
+    }
+}

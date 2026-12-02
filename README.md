@@ -1,95 +1,119 @@
-# Starmetry
+# SC Telemetrie
 
-Starmetry shows live Star Citizen telemetry on a tablet next to your keyboard –
-hull, shields, fuel, power – and lets you trigger in-game actions (landing gear,
-lights, power, turrets …) with a tap.
+Blazor-Server-App für den Spiele-PC. Sie liest die lokale gRPC-Telemetrie von Star Citizen
+(`sc.game.telemetry.v1.GameTelemetryService`) und stellt sie Tablets und PCs im LAN als Webseite bereit,
+einschließlich Spielaktionen (ab 5.0 PTU).
 
-It runs on your gaming PC. The tablet only needs a web browser: nothing to install
-on the tablet, nothing to type – you scan a QR code.
+## Starten
 
-> **Status:** Preview. Grab the newest version under
-> [Releases](https://github.com/TirolaBua/Starmetry/releases). From version 0.19.1 on,
-> Starmetry updates itself with one click (see [Updates](#updates)).
+**Fertiger Build:** `publish\win-x64\ScTelemetrie.Web.exe` starten. Dann `http://localhost:5080` am PC oder
+`http://<PC-IP>:5080` am Tablet öffnen. Beim ersten LAN-Zugriff fragt die Windows-Firewall nach.
 
-## Requirements
+**Aus dem Quellcode** (.NET 10 SDK):
 
-- Windows 10 or 11 (64-bit) with Star Citizen installed
-- A tablet (Android with Chrome, or iPad with Safari) in the **same Wi-Fi / network** as the PC
+```
+dotnet run --project src\ScTelemetrie.Web
+dotnet test
+```
 
-## Install
+**Neu veröffentlichen** (eine eigenständige exe, kein .NET nötig):
 
-1. Download `Starmetry-Setup-<version>.exe` from the
-   [releases](https://github.com/TirolaBua/Starmetry/releases).
-2. Double-click it. No administrator rights are needed – Starmetry is installed for
-   your Windows user only.
-3. **“Windows protected your PC”?** Starmetry is not signed with a paid code-signing
-   certificate, so Windows SmartScreen may show “Unknown publisher”. Click
-   **More info → Run anyway**.
-4. **Windows asks whether Starmetry may use the network:** allow it for
-   **private networks**. Otherwise the tablet cannot reach your PC.
-5. Your browser opens **Settings** (the ⚙ gear at the top). It finds your Star Citizen
-   folder, turns on telemetry in the game settings, and shows the QR code for the tablet.
-6. Restart Star Citizen if it was running.
+```
+dotnet publish src\ScTelemetrie.Web -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o publish\win-x64
+```
 
-## Start and stop
+Port der Webseite: `appsettings.json` → `Urls` (Standard `http://0.0.0.0:5080`).
 
-- **Start:** the **Starmetry** icon on your desktop or in the Start menu. Starmetry
-  then runs in the background and your browser opens it.
-- **Stop:** ⚙ Settings → Advanced → **Quit Starmetry**.
-- **Start with Windows** (optional): tick **Start with Windows** in ⚙ Settings. Starmetry
-  then starts when you sign in to Windows.
-- Starmetry runs only once. Opening it again shows that it is already running.
+## Als Windows-Dienst
 
-## Updates
+Einmalig in einer PowerShell **als Administrator** (vorher die von Hand gestartete App schließen):
 
-Starmetry checks for a new version when it starts and once an hour. A new version
-appears as a small **⬆ badge** at the top right – on the PC and on the tablet. Tap it,
-confirm, and Starmetry downloads and installs the update and restarts by itself; the
-page reconnects on its own.
+```
+powershell -ExecutionPolicy Bypass -File .\scripts\install-service.ps1
+```
 
-- Every update is signed. A package with a wrong signature is not installed.
-- If a new version does not start, Starmetry goes back to the previous one.
-- You can turn off the automatic check in ⚙ Settings → Updates, or check by hand with **Check now**
-  (at most every 2 minutes).
-- **Coming from 0.18.x or older:** run the newer `Starmetry-Setup-<version>.exe` once.
+Das Skript erledigt folgendes:
+- kopiert `publish\win-x64` nach `C:\Program Files\SC_Telemetrie`; eine vorhandene `settings.json` dort bleibt erhalten
+- gibt dem eigenen Benutzer Schreibrecht auf den Ordner
+- legt den Dienst `SCTelemetrie` an: Start automatisch, Konto LocalSystem, Neustart nach Absturz
+- legt die Firewall-Regel TCP 5080 an (Profile Privat und Domäne)
+- startet den Dienst
 
-## Connect a tablet
+Ein erneuter Aufruf aktualisiert eine bestehende Installation. Entfernen: `scripts\uninstall-service.ps1`; mit `-RemoveFiles` wird auch der Ordner gelöscht.
 
-1. On the PC, open the **Starmetry** icon and tap the **⚙** gear. The QR code is in Settings.
-2. Scan it with the tablet's camera and open the link.
-3. Optional: add the page to the tablet's home screen.
+### Neue Version einspielen (Selbst-Update)
 
-Lost the QR code? Open the Starmetry icon, or type `localhost:5090/settings` in your browser
-on the PC. Any tablet that is already connected can also show the code: tap **⚙**.
+1. Die Dateien des neuen Builds nach `C:\Program Files\SC_Telemetrie\update\` legen, mit derselben Ordnerstruktur.
+2. Als Letztes `update\ready.json` schreiben, z. B. `{"version":"0.5.0"}`.
+3. Der Dienst prüft alle 3 s auf diese Datei und geht dann so vor:
+   - beendet einen laufenden Mitschnitt
+   - benennt die laufende exe in `*.old` um und legt die neue an ihre Stelle
+   - schreibt `update-result.json`
+   - beendet sich mit Code 1; Windows startet ihn neu
+4. Beim Neustart wird `*.old` zu `*.bak` (Rückfallversion), und `status.json` zeigt die laufende Version.
 
-## Keep the tablet screen on
+Schlägt ein Update fehl, wird `update\` in `update-failed-<Zeit>\` umbenannt. Der Fehler steht dann in `update-result.json`.
 
-Starmetry keeps the screen on by itself after your first tap. To check or switch it, open
-**⚙ Settings** – the button at the top right shows **☀ awake** when it is on. If the screen
-still turns off, set the tablet's auto-lock (screen timeout) to **Never** while you play.
-The **⛶** button at the top right of every page switches to full screen.
+Rückfall von Hand: Dienst stoppen, `ScTelemetrie.Web.exe.bak` in `ScTelemetrie.Web.exe` umbenennen, Dienst starten.
 
-## Troubleshooting
+## Star Citizen vorbereiten
 
-| Problem | What to do |
+In `<Kanal>\USER.cfg` (z. B. `...\StarCitizen\PTU\USER.cfg`):
+
+```
+server.game.telemetry.enabled = 1
+server.game.telemetry.trigger.actions.enabled = 1
+grpc.client.server.port = 2942
+```
+
+Der Stream startet erst, wenn der Charakter gespawnt ist.
+
+## Aufbau
+
+| Projekt | Inhalt |
 |---|---|
-| The tablet can't open the page | Make sure tablet and PC are in the same network (not a guest Wi-Fi). Check that Starmetry runs (open the icon). Scan the QR code again – the PC's address may have changed. If you blocked Starmetry in the Windows firewall prompt, allow it under Windows Security → Firewall → *Allow an app through firewall*. |
-| “no connection to game” | Start Star Citizen. If you just installed Starmetry, restart the game once so the telemetry settings take effect. |
-| “please log in” | The game is running, but no character is loaded yet. |
-| A button does nothing in game | Star Citizen's telemetry interface is new; some actions are not supported by the game yet. |
-| Update Starmetry | Tap the ⬆ badge (from 0.19.1 on). Or run the newer `Starmetry-Setup-<version>.exe` – it closes the running Starmetry and keeps your settings. |
-| Remove Starmetry | Windows Settings → Apps → Installed apps → Starmetry → Uninstall. This removes everything, including settings and recordings. |
+| `src/ScTelemetrie.Core` | Kanal-Scanner, `build_manifest.id`, `USER.cfg`, Schema-Extraktor (eigene Umsetzung, Idee von [zoomphoto/Star-Citizen-Telemetry](https://github.com/zoomphoto/Star-Citizen-Telemetry)), Laufzeit-Schema, generischer Decoder/Encoder, gRPC-Client ohne generierten Code, UI-Katalog, Netzregeln |
+| `src/ScTelemetrie.Web` | Blazor Server: Live, Aktionen, Kanäle, Rohdaten, Einstellungen; `TelemetryHub` als Hintergrunddienst |
+| `tools/ScTelemetrie.Tool` | `sct` für die Kommandozeile: `channels`, `extract`, `fields`, `probe`, `actions`, `trigger` |
+| `tests/ScTelemetrie.Tests` | xUnit; Tests mit Spiel-Schemas brauchen lokale Dateien in `Fixtures/game` (nicht im Repo, siehe `Fixtures/README.md`), sonst werden sie übersprungen |
 
-## Privacy
+Laufzeitdaten liegen neben der exe: `settings.json` und `schemas\<kanal>-<change>-<buildid>.desc`
+(FileDescriptorSet). Bei einem neuen Build wird automatisch neu extrahiert.
 
-Starmetry only answers devices in your local network. No game or personal data is
-sent anywhere. The only connection to the internet is the update check: Starmetry asks
-GitHub (`api.github.com`) for the newest release and downloads it when you confirm an
-update. You can turn the check off in ⚙ Settings → Updates.
+Extraktor gegen ein Referenz-Schema (FileDescriptorSet aus einem anderen Extraktor) testen:
 
-## License notices
+```
+set SCT_TEST_EXE=C:\...\PTU\Bin64\StarCitizen.exe
+set SCT_TEST_REF=C:\...\referenz.desc
+dotnet test
+```
 
-Starmetry uses third-party components; see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+## Mitschnitt
 
-Starmetry is an unofficial fan project and is not affiliated with or endorsed by
-Cloud Imperium Games. Star Citizen® is a registered trademark of Cloud Imperium Rights LLC.
+Auf der Seite **Rohdaten** (nur am PC selbst) lässt sich der Stream aufzeichnen: 30 s, 2 min, 10 min oder bis zum Stopp,
+dazu eine Notiz. Während der Aufnahme setzt du Marker zu dem, was im Spiel passiert. Ausgelöste Aktionen werden
+automatisch als Marker eingetragen.
+
+Ablage: `recordings\<yyyyMMdd-HHmmss>-<Kanal>\` neben der exe
+
+| Datei | Inhalt |
+|---|---|
+| `frames.bin` | Rohbytes je Frame: int64 Unix-ms (LE), int32 Länge (LE), dann die Bytes (`TelemetryStreamResponse`) |
+| `frames.jsonl` | je Frame eine Zeile mit den dekodierten Feldpfaden |
+| `markers.jsonl` | Marker mit Zeit, Frame-Nummer und Text |
+| `meta.json` | Kanal, Build, Endpunkt, Notiz, Aktionsliste, Start/Ende, Anzahl der Frames |
+| `schema.desc` | das Schema des Builds, damit der Mitschnitt für sich allein auswertbar ist |
+
+## Sicherheit
+
+- Zugriff nur aus privaten Netzen (RFC 1918, Link-Local, IPv6 ULA). Optional mit Token (`?token=…`, danach Cookie).
+- Einstellungen, Ordner-Browser und Schema-Extraktion sind nur am PC selbst (localhost) möglich.
+- Gefährliche Aktionen (`v_self_destruct`, `v_eject`, `v_emergency_exit`, `v_power_set_off*`) brauchen eine
+  Bestätigung. Dafür gibt der Server ein Token aus, das 10 Sekunden gültig ist.
+- Die Oberfläche wird auf die eingestellte Rate gedrosselt (Standard 8/s); das Spiel sendet etwa 17/s.
+
+## Annahmen (noch am echten Spiel zu prüfen)
+
+- Jeder Frame ist ein vollständiger Zustand. Falls das Spiel Teil-Frames schickt, in `TelemetryHub.Apply` pro Teil mischen.
+- Einheiten der Werte (m/s, m, °) sind nicht dokumentiert.
+- Port: LIVE 4.10 enthält den String `127.0.0.1:2942` und die CVar `grpc.client.server.address`. PTU 5.0 nutzt stattdessen `grpc.client.server.port`; der Standardwert dort ist unbekannt.

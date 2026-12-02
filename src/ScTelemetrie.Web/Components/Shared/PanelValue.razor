@@ -1,0 +1,119 @@
+@* One row in the vertical frame: icon + value in %. The icons are own, simple SVGs. *@
+<div class="prow @Level @(IsNumber ? "pnum" : "")" title="@Def.Label">
+    <span class="picon icon-@Def.Id.Replace('.', '-')" aria-label="@Def.Label">
+        @switch (Def.Id)
+        {
+            case "actor.health":
+                <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 4.3 2.4h2c.7-1.2 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z" /></svg>
+                break;
+            case "actor.oxygen":
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8" /><text x="10.2" y="14.8" text-anchor="middle" font-size="9.5" font-weight="700" fill="currentColor" font-family="system-ui, sans-serif">O</text><text x="15.4" y="16.6" text-anchor="middle" font-size="6" font-weight="700" fill="currentColor" font-family="system-ui, sans-serif">2</text></svg>
+                break;
+            case "actor.hunger":
+                <svg viewBox="0 0 24 24" fill="currentColor"><g transform="rotate(180 12 12)"><path d="M14.2 12.6C16.6 8.6 15.6 3.2 10.6 2.3 5.4 1.4 1.4 5.4 2.3 10.6c.9 5 6.3 6 10.3 3.6z" /><line x1="12.6" y1="12.6" x2="18.2" y2="18.2" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" /><circle cx="19.8" cy="17.4" r="2.1" /><circle cx="17.4" cy="19.8" r="2.1" /></g></svg>
+                break;
+            case "actor.thirst":
+                <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.5S5 10.3 5 14.6A7 7 0 0 0 19 14.6C19 10.3 12 2.5 12 2.5z" /></svg>
+                break;
+            case "veh.health":
+                <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2 21 7v10l-9 5-9-5V7l9-5zm0 3.3L6 8.6v6.8l6 3.3 6-3.3V8.6l-6-3.3z" /></svg>
+                break;
+            case "veh.shields":
+                @* Shield icon as on the power buttons *@
+                <PowerIcon Kind="shields" />
+                break;
+            case "veh.qt":
+                @* Quantum drive icon instead of "QT" *@
+                <PowerIcon Kind="quantum" />
+                break;
+            case "actor.heartrate":
+                @* ECG spike (the heart is already used for HP) *@
+                <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" d="M1.5 12.5h5l2-5 3.5 11 3-8.5 1.8 2.5h5.7" /></svg>
+                break;
+            case "actor.radiation":
+                @* Strahlungszeichen *@
+                <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="2.1" /><path d="M10.3 9.1 6.6 2.7A10.3 10.3 0 0 0 1.7 11.2h7.4a3 3 0 0 1 1.2-2.1zM13.7 9.1l3.7-6.4a10.3 10.3 0 0 1 4.9 8.5h-7.4a3 3 0 0 0-1.2-2.1zM13.5 14.6l3.7 6.4a10.3 10.3 0 0 1-10.4 0l3.7-6.4a3 3 0 0 0 3 0z" /></svg>
+                break;
+            case "actor.bodytemp":
+                @* Thermometer with a figure *@
+                <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M6 14.3V4.5a2.2 2.2 0 0 1 4.4 0v9.8a3.9 3.9 0 1 1-4.4 0z" /><circle cx="8.2" cy="17.4" r="1.9" fill="currentColor" /><line x1="8.2" y1="15.5" x2="8.2" y2="8" stroke="currentColor" stroke-width="1.6" /><circle cx="18" cy="6.2" r="2.1" fill="currentColor" /><path fill="currentColor" d="M14.6 21.5v-6.3c0-2.1 1.5-3.9 3.4-3.9s3.4 1.8 3.4 3.9v6.3z" /></svg>
+                break;
+            case "actor.exttemp":
+                @* Thermometer with a sun *@
+                <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M6 14.3V4.5a2.2 2.2 0 0 1 4.4 0v9.8a3.9 3.9 0 1 1-4.4 0z" /><circle cx="8.2" cy="17.4" r="1.9" fill="currentColor" /><line x1="8.2" y1="15.5" x2="8.2" y2="8" stroke="currentColor" stroke-width="1.6" /><circle cx="18" cy="9" r="2.6" fill="currentColor" /><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="18" y1="3.2" x2="18" y2="4.6" /><line x1="18" y1="13.4" x2="18" y2="14.8" /><line x1="12.6" y1="9" x2="13.6" y2="9" /><line x1="22.4" y1="9" x2="23.2" y2="9" /><line x1="14.4" y1="5.4" x2="15.2" y2="6.2" /><line x1="20.8" y1="11.8" x2="21.6" y2="12.6" /><line x1="21.6" y1="5.4" x2="20.8" y2="6.2" /><line x1="15.2" y1="11.8" x2="14.4" y2="12.6" /></g></svg>
+                break;
+            default:
+                <span class="ptext">@Def.Label</span>
+                break;
+        }
+    </span>
+    <span class="pval">
+        @if (IsNumber)
+        {
+            @if (NumberValue is { } n)
+            {
+                @UiCatalog.NoNegativeZero(Def.Shown(n).ToString(Def.Format, CultureInfo.InvariantCulture))<small>@Def.Unit</small>
+            }
+            else
+            {
+                <span class="muted small">—</span>
+            }
+        }
+        else if (Value is { } v)
+        {
+            @Shown(v).ToString("0", CultureInfo.InvariantCulture)<small>%</small>
+        }
+        else
+        {
+            <span class="muted small">@(Def.MissingText is not null && HasData ? "n/a" : "—")</span>
+        }
+    </span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TileDef Def { get; set; } = default!;
+    [Parameter, EditorRequired] public TelemetryHub Hub { get; set; } = default!;
+
+    // always round vitals (HP, O2, hunger, thirst) down, otherwise round normally
+    private double Shown(double v) => Def.Scope == TileScope.Always ? Math.Floor(v) : v;
+
+    private bool HasData => Hub.State == LinkState.Streaming && Hub.SnapshotMessages.Contains(Def.Path.Split('.')[0]);
+
+    private double? Raw(string p) =>
+        Hub.Snapshot.TryGetValue(p, out var v) ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : null;
+
+    /// <summary>Value in percent, null = no value.</summary>
+    private double? Value
+    {
+        get
+        {
+            if (!HasData) return null;
+            switch (Def.Kind)
+            {
+                case TileKind.GaugePercent:
+                    var max = Raw(Def.Path + ".max") ?? 0;
+                    return max > 0 ? Math.Clamp((Raw(Def.Path + ".current") ?? 0) / max * 100, 0, 100) : null;
+                case TileKind.Percent:
+                    // if the field is missing and marked as "may be missing" (quantum), there is no value
+                    if (Def.MissingText is not null && !Hub.Snapshot.ContainsKey(Def.Path)) return null;
+                    var p = Raw(Def.Path) ?? 0;
+                    return UiCatalog.IsNoValue(p) ? null : Math.Clamp(p * 100, 0, 100);
+                default:
+                    return null;
+            }
+        }
+    }
+
+    private bool IsNumber => Def.Kind == TileKind.Number;
+
+    private double? NumberValue =>
+        HasData && Raw(Def.Path) is { } n && !UiCatalog.IsNoValue(n) ? n * Def.Scale : null;
+
+    // below 25 % red, below 50 % yellow
+    private string Level => Value switch
+    {
+        < 25 => "low",
+        < 50 => "mid",
+        _ => "",
+    };
+}

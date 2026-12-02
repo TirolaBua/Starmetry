@@ -1,0 +1,255 @@
+@page "/raw"
+@inherits LiveComponent
+
+<PageTitle>Starmetry – Raw data</PageTitle>
+
+<RawTabs />
+
+
+@* Filter and switch above the block "New in …" *@
+<div class="toolbar">
+    <input class="input" placeholder="Filter, e.g. vehicle.state" @bind="filter" @bind:event="oninput" />
+    <label><input type="checkbox" @bind="showSchema" /> show all schema fields</label>
+    @* Can be turned off; applies to all devices *@
+    <label title="Compared with the previous build of this channel">
+        <input type="checkbox" checked="@Hub.HighlightChanges" @onchange="e => Hub.SetHighlightChanges(e.Value is true)" /> highlight changes since last build
+    </label>
+    <span class="muted">@Hub.Snapshot.Count values · frame @Hub.FrameCount</span>
+</div>
+
+@{
+    // new fields at the very top – independent of "show all schema fields"
+    var changes = Hub.ShowChanges ? Hub.Changes : null;
+    var hidden = new HashSet<string>(StringComparer.Ordinal);
+    var byPath = SnapshotByPath();
+}
+@if (changes is { Schema.IsEmpty: false })
+{
+    var sd = changes.Schema;
+    foreach (var f in sd.AddedFields.Concat(sd.ChangedFields)) hidden.Add(f.Path);
+    <section class="group newbuild">
+        <div class="newbuild-head">
+            <h2>New in @changes.Title <span class="muted">since @changes.BaseChangeNum</span></h2>
+            <span class="muted small">@changes.Summary()</span>
+            @if (changes.SeenUtc is null)
+            {
+                <button class="btn small" @onclick="Hub.MarkChangesSeen" title="Removes the dot in the menu">Mark as seen</button>
+            }
+        </div>
+        <table class="grid">
+            <thead><tr><th>Path</th><th>Value</th><th>Type</th></tr></thead>
+            <tbody>
+                @foreach (var f in sd.AddedFields.Where(f => !f.IsMessage && Match(f.Path)))
+                {
+                    @NewRows(f, "new", "NEW", f.Type, byPath)
+                }
+                @foreach (var f in sd.ChangedFields.Where(f => !f.IsMessage && Match(f.Path)))
+                {
+                    @NewRows(f, "changed", "CHANGED", $"{f.OldType} → {f.Type}", byPath)
+                }
+                @foreach (var f in sd.RemovedFields.Where(f => !f.IsMessage && Match(f.Path)))
+                {
+                    <tr class="removed"><td><span class="badge removed">REMOVED</span> @f.Path</td><td></td><td>@f.Type</td></tr>
+                }
+            </tbody>
+        </table>
+        @if (sd.Enums.Count > 0 || sd.AddedMethods.Count > 0 || sd.RemovedMethods.Count > 0)
+        {
+            <div class="newenums small">
+                @foreach (var m in sd.AddedMethods)
+                {
+                    <div><span class="badge new">NEW</span> RPC <code>@m</code></div>
+                }
+                @foreach (var m in sd.RemovedMethods)
+                {
+                    <div class="removed"><span class="badge removed">REMOVED</span> RPC <code>@m</code></div>
+                }
+                @foreach (var e in sd.Enums)
+                {
+                    <div>
+                        <span class="badge @(e.IsNew ? "new" : "changed")">@(e.IsNew ? "NEW" : "CHANGED")</span>
+                        enum <code>@e.Name</code>:
+                        @string.Join(", ", e.Added.Select(v => (e.IsNew ? "" : "+") + UiCatalog.ShortEnum(v, e.Name)))
+                        @if (e.Removed.Count > 0)
+                        {
+                            <span class="removed"> @string.Join(", ", e.Removed.Select(v => "−" + UiCatalog.ShortEnum(v, e.Name)))</span>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </section>
+}
+
+
+@if (IsLocal)
+{
+    var rec = Hub.Recorder;
+    <section class="group recpanel @(rec is null ? "" : "recording")">
+        <h2>Recording</h2>
+        @if (rec is null)
+        {
+            <div class="row">
+                <select class="input" @bind="recSeconds">
+                    <option value="30">30 seconds</option>
+                    <option value="120">2 minutes</option>
+                    <option value="600">10 minutes</option>
+                    <option value="0">until stopped</option>
+                </select>
+                <input class="input wide" placeholder="Note, e.g. Gladius, takeoff in hangar, quantum jump" @bind="recNote" />
+                <button class="btn primary" @onclick="StartRec" disabled="@(Hub.Channel is null)">● Start recording</button>
+            </div>
+            @if (recError is not null)
+            {
+                <p class="warn">@recError</p>
+            }
+        }
+        else
+        {
+            var elapsed = DateTime.UtcNow - rec.StartedUtc;
+            <div class="row">
+                <span class="recdot">●</span>
+                <span>@Clock(elapsed)@(rec.Limit is { } l ? " / " + Clock(l) : "")</span>
+                <span class="muted">@rec.Frames Frames · @((rec.RawBytes / 1024.0).ToString("0")) KB · @rec.MarkerCount markers</span>
+                <button class="btn" @onclick="Hub.StopRecording">■ Stop</button>
+            </div>
+            <div class="row">
+                <input class="input wide" placeholder="Marker: what is happening? (Enter)" @bind="marker" @bind:event="oninput" @onkeydown="MarkerKey" />
+                <button class="btn" @onclick="AddMarker">Add marker</button>
+            </div>
+            <p class="muted small">Triggered actions are added as markers automatically.</p>
+        }
+        @if (Hub.LastRecordingDirectory is { } last && rec is null)
+        {
+            <p class="ok small">Saved: <code>@last</code></p>
+        }
+        @{
+            var list = Hub.ListRecordings();
+        }
+        @if (list.Count > 0)
+        {
+            <details>
+                <summary class="small">Recent recordings (@list.Count)</summary>
+                <ul class="small">
+                    @foreach (var d in list)
+                    {
+                        <li><code>@d.Name</code></li>
+                    }
+                </ul>
+            </details>
+        }
+    </section>
+}
+
+
+<p class="muted small">
+    proto3 omits 0, false and empty strings. A field without a value has its default value if its parent was sent.
+</p>
+
+<table class="grid">
+    <thead><tr><th>Path</th><th>Value</th><th>Type</th></tr></thead>
+    <tbody>
+        @if (showSchema && Hub.Schema is not null)
+        {
+            @foreach (var f in Hub.Schema.Fields.Where(f => !f.IsMessage && !hidden.Contains(f.Path) && Match(f.Path)))
+            {
+                var values = Hub.Snapshot.Where(kv => TelemetrySchema.StripIndices(kv.Key) == f.Path).OrderBy(kv => kv.Key, StringComparer.Ordinal).ToList();
+                if (values.Count == 0)
+                {
+                    <tr class="dim"><td>@f.Path</td><td>·</td><td>@f.TypeName@(f.IsRepeated ? "[]" : "")</td></tr>
+                }
+                @foreach (var kv in values)
+                {
+                    <tr><td>@kv.Key</td><td>@Show(kv.Value)</td><td>@f.TypeName</td></tr>
+                }
+            }
+        }
+        else
+        {
+            @foreach (var kv in Hub.Snapshot.Where(kv => Match(kv.Key) && !hidden.Contains(TelemetrySchema.StripIndices(kv.Key))).OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            {
+                <tr><td>@kv.Key</td><td>@Show(kv.Value)</td><td>@Hub.Schema?.GetField(kv.Key)?.TypeName</td></tr>
+            }
+        }
+        @foreach (var kv in Hub.SnapshotUnknown.Where(kv => Match(kv.Key)))
+        {
+            <tr class="unknown"><td>@kv.Key</td><td>@Show(kv.Value)</td><td>unknown</td></tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private int recSeconds = 120;
+    private string recNote = "";
+    private string marker = "";
+    private string? recError;
+
+    private void StartRec()
+    {
+        if (!IsLocal) return;
+        recError = null;
+        try
+        {
+            Hub.StartRecording(recSeconds > 0 ? TimeSpan.FromSeconds(recSeconds) : null, recNote.Trim());
+        }
+        catch (Exception ex)
+        {
+            recError = ex.Message;
+        }
+    }
+
+    private void AddMarker()
+    {
+        if (!IsLocal) return;
+        Hub.AddMarker(marker);
+        marker = "";
+    }
+
+    private void MarkerKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") AddMarker();
+    }
+
+    private static string Clock(TimeSpan t) => $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
+
+    private string filter = "";
+    private bool showSchema;
+
+    /// <summary>Snapshot values grouped by schema path (without indices).</summary>
+    private Dictionary<string, List<KeyValuePair<string, object>>> SnapshotByPath()
+    {
+        var d = new Dictionary<string, List<KeyValuePair<string, object>>>(StringComparer.Ordinal);
+        foreach (var kv in Hub.Snapshot)
+        {
+            var p = TelemetrySchema.StripIndices(kv.Key);
+            if (!d.TryGetValue(p, out var list)) d[p] = list = [];
+            list.Add(kv);
+        }
+        return d;
+    }
+
+    private RenderFragment NewRows(FieldChange f, string css, string badge, string type,
+        Dictionary<string, List<KeyValuePair<string, object>>> byPath) => __builder =>
+    {
+        if (!byPath.TryGetValue(f.Path, out var values) || values.Count == 0)
+        {
+            <tr class="dim @css"><td><span class="badge @css">@badge</span> @f.Path</td><td>· <span class="small">no data yet</span></td><td>@type</td></tr>
+            return;
+        }
+        foreach (var kv in values.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            <tr class="@css"><td><span class="badge @css">@badge</span> @kv.Key</td><td>@Show(kv.Value)</td><td>@type</td></tr>
+        }
+    };
+
+    private bool Match(string path) => filter.Length == 0 || path.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+    private static string Show(object v) => v switch
+    {
+        float f => f.ToString("0.####", CultureInfo.InvariantCulture),
+        double d => d.ToString("0.####", CultureInfo.InvariantCulture),
+        byte[] b => $"{b.Length} Byte: {Convert.ToHexString(b.AsSpan(0, Math.Min(b.Length, 24)))}",
+        bool x => x ? "true" : "false",
+        _ => v.ToString() ?? "",
+    };
+}

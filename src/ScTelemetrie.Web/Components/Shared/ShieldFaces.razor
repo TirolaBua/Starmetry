@@ -1,0 +1,61 @@
+@* Shield faces one by one – only for ships with more than one face.
+   [verified, recording] Fury sends 1 face, Liberator 4; values 0..1.
+   With 4 faces: directions determined on the Paladin; otherwise numbered. *@
+@if (Faces is { Count: 4 } four)
+{
+    @* [verified with the Paladin] index 0 = front, 1 = back, 2 = left, 3 = right *@
+    <div class="faces faces-4" title="Shield faces">
+        <div class="faces-row">@Face(four[0], null)</div>
+        <div class="faces-row faces-row-2">@Face(four[2], null)@Face(four[3], null)</div>
+        <div class="faces-row">@Face(four[1], null)</div>
+    </div>
+}
+else if (Faces is { Count: > 1 } faces)
+{
+    @* Other count: direction unknown, so numbered *@
+    <div class="faces" title="Shield faces (direction mapping unknown for this ship)">
+        @for (var i = 0; i < faces.Count; i++)
+        {
+            @Face(faces[i], (i + 1).ToString(CultureInfo.InvariantCulture))
+        }
+    </div>
+}
+
+@code {
+    // label null: number only, centred above the bar
+    private static RenderFragment Face(double value, string? label)
+    {
+        var p = Math.Clamp(value * 100, 0, 100);
+        return @<div class="face @(p < 25 ? "low" : p < 50 ? "mid" : "") @(label is null ? "face-centered" : "")">
+            @if (label is not null)
+            {
+                <span class="face-no">@label</span>
+            }
+            <span class="face-val">@p.ToString("0", CultureInfo.InvariantCulture)</span>
+            <div class="face-bar"><div style="width:@p.ToString("0.#", CultureInfo.InvariantCulture)%"></div></div>
+        </div>;
+    }
+
+    [Parameter, EditorRequired] public TelemetryHub Hub { get; set; } = default!;
+
+    private const string Prefix = "vehicle.state.shields.faces[";
+
+    private List<double>? Faces
+    {
+        get
+        {
+            if (Hub.State != LinkState.Streaming) return null;
+            var max = -1;
+            foreach (var k in Hub.Snapshot.Keys)
+            {
+                if (!k.StartsWith(Prefix, StringComparison.Ordinal)) continue;
+                if (int.TryParse(k.AsSpan(Prefix.Length, k.Length - Prefix.Length - 1), out var i) && i > max) max = i;
+            }
+            if (max < 0) return null;
+            var list = new List<double>(max + 1);
+            for (var i = 0; i <= max; i++)
+                list.Add(Hub.Snapshot.TryGetValue($"{Prefix}{i}]", out var v) ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : 0);
+            return list;
+        }
+    }
+}

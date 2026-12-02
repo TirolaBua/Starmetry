@@ -1,0 +1,32 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Setup: program files (wwwroot …) as a ZIP inside the exe, see scripts/build.sh -->
+  <ItemGroup Condition="'$(SetupPayload)' != ''">
+    <EmbeddedResource Include="$(SetupPayload)" LogicalName="Starmetry.Payload.zip" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ScTelemetrie.Core\ScTelemetrie.Core.csproj" />
+  </ItemGroup>
+
+  <!-- License notices next to the exe -->
+  <ItemGroup>
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <!-- The app is called Starmetry (exe, icon); the namespaces stay ScTelemetrie.Web -->
+    <AssemblyName>Starmetry</AssemblyName>
+    <!-- No WinExe: with it, publish leaves out the Blazor files under wwwroot/_framework (verified).
+         The app still runs without a window: the background start uses CreateNoWindow (Setup/WindowsSetup.cs). -->
+    <RootNamespace>ScTelemetrie.Web</RootNamespace>
+    <Product>Starmetry</Product>
+    <Company>TirolaBua</Company>
+    <ApplicationIcon>starmetry.ico</ApplicationIcon>
+  </PropertyGroup>
+
+</Project>

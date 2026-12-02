@@ -1,0 +1,193 @@
+﻿@page "/raw/actions"
+@page "/actions"
+@inherits LiveComponent
+@inject UiMessages Messages
+
+<PageTitle>Starmetry – Actions</PageTitle>
+
+<RawTabs />
+
+@* No connection/error message on this page *@
+
+@if (Hub.Schema is { CanTrigger: false })
+{
+    <div class="banner banner-error"><strong>@Hub.Channel?.Name cannot trigger actions.</strong> TriggerGameAction exists from 5.0 (PTU) on.</div>
+}
+else
+{
+    // new actions on top in their own group, and marked in their group
+    var changes = Hub.ShowChanges ? Hub.Changes : null;
+    var newNames = changes?.Actions?.Added.Select(a => a.Name).ToHashSet(StringComparer.Ordinal) ?? [];
+    var changedNames = changes?.Actions?.Changed.Select(a => a.Name).ToHashSet(StringComparer.Ordinal) ?? [];
+
+    @if (changes is not null && Hub.Schema is { CanListActions: true })
+    {
+        @if (changes.Actions is null)
+        {
+            <p class="muted">Changes since last build: action list of @changes.Title not known yet – start the game once.</p>
+        }
+        else if (!string.IsNullOrEmpty(changes.ActionsNote))
+        {
+            <p class="muted">@changes.ActionsNote</p>
+        }
+        else if (!changes.Actions.IsEmpty)
+        {
+            var ad = changes.Actions;
+            <section class="group newbuild">
+                <div class="newbuild-head">
+                    <h2>New in @changes.Title <span class="muted">@(changes.ActionsFirstTime ? "first build with actions" : "since " + changes.BaseChangeNum)</span></h2>
+                    @if (changes.SeenUtc is null)
+                    {
+                        <button class="btn small" @onclick="Hub.MarkChangesSeen" title="Removes the dot in the menu">Mark as seen</button>
+                    }
+                </div>
+                <div class="actions">
+                    @foreach (var c in ad.Added.Where(c => Match(c.Name, c.Category)))
+                    {
+                        @ActionButton(Find(c), "new", "NEW")
+                    }
+                    @foreach (var c in ad.Changed.Where(c => Match(c.Name, c.Category)))
+                    {
+                        @ActionButton(Find(c), "changed", "CHANGED", Changes(c))
+                    }
+                </div>
+                @if (ad.Removed.Count > 0)
+                {
+                    <h2 class="sub">Removed</h2>
+                    <div class="actions">
+                        @foreach (var c in ad.Removed.Where(c => Match(c.Name, c.Category)))
+                        {
+                            <button class="btn action removed" disabled title="@c.Category">@Pretty(c.Name) <span class="badge removed">REMOVED</span></button>
+                        }
+                    </div>
+                }
+            </section>
+        }
+    }
+
+    <div class="toolbar">
+        <input class="input" placeholder="Search …" @bind="filter" @bind:event="oninput" />
+        <button class="btn" @onclick="Hub.RefreshActionsAsync" disabled="@(Hub.State != LinkState.Streaming)">Reload list</button>
+        <span class="muted">@Hub.Actions.Count actions</span>
+        @* Can be turned off; applies to all devices *@
+        <label title="Compared with the previous build of this channel">
+            <input type="checkbox" checked="@Hub.HighlightChanges" @onchange="e => Hub.SetHighlightChanges(e.Value is true)" /> highlight changes since last build
+        </label>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Hub.ActionsMessage))
+    {
+        <p class="muted">@Hub.ActionsMessage</p>
+    }
+
+    @if (lastResult is not null)
+    {
+        <div class="result @(lastResult.Ok ? "ok" : "fail")">
+            <code>@lastAction</code>: @UiCatalog.ShortEnum(lastResult.Status, "TriggerGameActionStatus") @lastResult.Message
+        </div>
+    }
+
+    @foreach (var group in Hub.Actions.Where(a => Match(a)).GroupBy(a => a.Category).OrderBy(g => g.Key))
+    {
+        <section class="group">
+            <h2>@group.Key</h2>
+            <div class="actions">
+                @foreach (var a in group.OrderBy(a => a.Name))
+                {
+                    @if (newNames.Contains(a.Name))
+                    {
+                        @ActionButton(a, "new", "NEW")
+                    }
+                    else if (changedNames.Contains(a.Name))
+                    {
+                        @ActionButton(a, "changed", "CHANGED")
+                    }
+                    else
+                    {
+                        @ActionButton(a, null, null)
+                    }
+                }
+            </div>
+        </section>
+    }
+}
+
+@code {
+    private string filter = "";
+    private bool busy;
+    private string? armedAction;
+    private DateTime armedAt;
+    private Guid? confirmation;
+    private TriggerResult? lastResult;
+    private string lastAction = "";
+
+    private RenderFragment ActionButton(TriggerableAction a, string? css, string? badge, string? title = null) => __builder =>
+    {
+        var dangerous = UiCatalog.IsDangerous(a.Name);
+        var armed = armedAction == a.Name && DateTime.UtcNow - armedAt < TimeSpan.FromSeconds(8);
+        <button class="btn action @(dangerous ? "danger" : "") @(armed ? "armed" : "") @(css is null ? "" : "is" + css)"
+                disabled="@(Hub.State != LinkState.Streaming || busy)" title="@title"
+                @onclick="() => ClickAsync(a)">
+            @(armed ? "Confirm: " : "")@Pretty(a.Name)@(a.Holdable ? " ⏱" : "")
+            @if (badge is not null)
+            {
+                <span class="badge @css">@badge</span>
+            }
+        </button>
+    };
+
+    /// <summary>Action from the current list (if present), otherwise from the comparison.</summary>
+    private TriggerableAction Find(ActionChange c) =>
+        Hub.Actions.FirstOrDefault(a => a.Name == c.Name) ?? new TriggerableAction(c.Name, c.Category, c.Holdable);
+
+    private static string Changes(ActionChange c)
+    {
+        var parts = new List<string>();
+        if (c.OldHoldable is { } h && h != c.Holdable) parts.Add($"holdable: {h} → {c.Holdable}");
+        if (c.OldCategory is { } cat && cat != c.Category) parts.Add($"category: {cat} → {c.Category}");
+        return string.Join(", ", parts);
+    }
+
+    private bool Match(string name, string category) =>
+        filter.Length == 0 || name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                           || category.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+    private bool Match(TriggerableAction a) =>
+        filter.Length == 0 || a.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                           || a.Category.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+    private static string Pretty(string name) => name.StartsWith("v_", StringComparison.Ordinal) ? name[2..] : name;
+
+    private async Task ClickAsync(TriggerableAction a)
+    {
+        if (UiCatalog.IsDangerous(a.Name))
+        {
+            var armed = armedAction == a.Name && DateTime.UtcNow - armedAt < TimeSpan.FromSeconds(8);
+            if (!armed)
+            {
+                // first click: arm, get a token from the server
+                armedAction = a.Name;
+                armedAt = DateTime.UtcNow;
+                confirmation = Hub.RequestConfirmation(a.Name);
+                return;
+            }
+        }
+
+        busy = true;
+        try
+        {
+            lastAction = a.Name;
+            lastResult = await Hub.TriggerAsync(a.Name, null, armedAction == a.Name ? confirmation : null);
+            // clicks on this page also go into the message log
+            Messages.Set($"{UiCatalog.ActionLabel(a.Name)}: {UiCatalog.ShortEnum(lastResult.Status, "TriggerGameActionStatus")} {lastResult.Message}".TrimEnd(),
+                lastResult.Ok ? UiMessageKind.Ok : UiMessageKind.Fail, TimeSpan.FromSeconds(15),
+                detail: $"{a.Name} → {lastResult.Status}");
+        }
+        finally
+        {
+            busy = false;
+            armedAction = null;
+            confirmation = null;
+        }
+    }
+}

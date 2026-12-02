@@ -1,0 +1,49 @@
+@* Button with a state colour. Without an action (the game offers none): looks like a normal button, a tap does nothing. *@
+@if (Action is null)
+{
+    <button type="button" class="sw @(Row ? "sw-row" : "") @(Tall ? "tall" : "") indicator @StateClass" title="@Def.Label">
+        @if (IconKind is not null) { <PowerIcon Kind="@IconKind" /> }
+        <span class="sw-label">@Def.Label</span>
+        @if (ShowState) { <span class="sw-state">@StateText</span> }
+    </button>
+}
+else
+{
+    <button class="sw @(Row ? "sw-row" : "") @(Tall ? "tall" : "") @StateClass @(Armed ? "armed" : "") @(Pending ? "pending" : "")"
+            disabled="@(!Enabled)" title="@Action" @onclick="() => OnClick.InvokeAsync(Action)">
+        @if (IconKind is not null) { <PowerIcon Kind="@IconKind" /> }
+        <span class="sw-label">@(Armed ? "Confirm: " : "")@Def.Label</span>
+        @if (ShowState) { <span class="sw-state">@(Pending ? "switching …" : StateText)</span> }
+    </button>
+}
+
+@code {
+    [Parameter, EditorRequired] public ToggleDef Def { get; set; } = default!;
+    [Parameter] public bool? State { get; set; }
+    [Parameter] public bool Armed { get; set; }
+    [Parameter] public bool Enabled { get; set; }
+    [Parameter] public bool Row { get; set; }
+    [Parameter] public bool Tall { get; set; }
+    [Parameter] public bool Pending { get; set; }
+    // power buttons without "on/off" – the colour shows the state
+    [Parameter] public bool ShowState { get; set; } = true;
+    [Parameter] public EventCallback<string> OnClick { get; set; }
+
+    private string? Action => Def.ActionFor(State);
+
+    private string? IconKind => State == true && Def.IconTrue is not null ? Def.IconTrue : Def.Icon;
+
+    private string StateClass => State switch
+    {
+        true => Def.TrueClass,
+        false => Def.FalseClass,
+        _ => "unknown",
+    };
+
+    private string StateText => State switch
+    {
+        true => Def.TrueText,
+        false => Def.FalseText,
+        _ => "?",
+    };
+}

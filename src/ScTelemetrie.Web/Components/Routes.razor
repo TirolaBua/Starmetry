@@ -1,0 +1,12 @@
+﻿<CascadingValue Name="IsLocal" Value="IsLocal" IsFixed="true">
+    <Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+        <Found Context="routeData">
+            <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+        </Found>
+    </Router>
+</CascadingValue>
+
+@code {
+    /// <summary>true if the browser runs on the gaming PC itself (localhost).</summary>
+    [Parameter] public bool IsLocal { get; set; }
+}

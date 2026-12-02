@@ -1,0 +1,99 @@
+@page "/https"
+@inject HttpsCertificateService Certs
+@inject SettingsStore Store
+@inject NavigationManager Nav
+
+<PageTitle>Starmetry – Set up HTTPS</PageTitle>
+
+@{
+    var cert = Certs.Current;
+    var httpsPort = Store.Current.HttpsPort;
+    var here = new Uri(Nav.BaseUri);
+    var isHttps = here.Scheme == Uri.UriSchemeHttps;
+    var httpsUrl = $"https://{here.Host}:{httpsPort}/";
+}
+
+<section class="group">
+    <h2>HTTPS</h2>
+    @if (httpsPort <= 0)
+    {
+        <div class="banner banner-error"><strong>HTTPS is turned off</strong> (HttpsPort = 0 in settings.json).</div>
+    }
+    else if (cert is null)
+    {
+        <div class="banner banner-error"><strong>No certificate.</strong> @Certs.Error</div>
+    }
+    else if (isHttps)
+    {
+        <p class="ok">You are connected via HTTPS. “Keep screen awake” works here.</p>
+    }
+    else
+    {
+        <p>You are connected via HTTP. The browser only allows keeping the screen awake over HTTPS.
+           Install the PC's certificate once per tablet:</p>
+        <ol class="steps">
+            <li><a class="btn" href="/certificate.crt" download>Download certificate</a></li>
+            <li>Android: open <strong>Settings</strong>, search for <strong>“certificate”</strong>, then install a
+                <strong>CA certificate</strong> and pick the downloaded file <code>Starmetry-CA.crt</code>.
+                Depending on the manufacturer the path is roughly <em>Security → More security settings → Encryption &amp; credentials → Install a certificate</em>.
+                The warning that network traffic may be monitored is normal for your own CA.</li>
+            <li>Close Chrome completely and reopen it, then open <a href="@httpsUrl">@httpsUrl</a> and bookmark it.</li>
+        </ol>
+    }
+</section>
+
+@if (cert is not null)
+{
+<section class="group">
+    <h2>Certificate</h2>
+    <dl>
+        <dt>Valid until</dt><dd>@cert.NotAfterUtc.ToLocalTime().ToString("yyyy-MM-dd")</dd>
+        <dt>Addresses</dt><dd>@string.Join(", ", cert.CoveredAddresses)</dd>
+        <dt>Names</dt><dd>@string.Join(", ", cert.CoveredNames)</dd>
+        <dt>SHA-256</dt><dd><code class="small">@Grouped(cert.CaFingerprint)</code></dd>
+    </dl>
+    <p class="muted small">
+        After installing, Android shows the SHA-256 value under “Trusted credentials → User”; it must match.
+        The CA's private key was discarded right after issuing – it cannot sign any further certificates.
+    </p>
+
+    @if (IsLocal)
+    {
+        var missing = Certs.UncoveredAddresses();
+        @if (missing.Count > 0)
+        {
+            <div class="banner">
+                <strong>Not covered:</strong> @string.Join(", ", missing).
+                If a tablet reaches the PC via one of these addresses, Chrome reports a certificate error.
+            </div>
+        }
+        <div class="row">
+            <button class="btn @(armed ? "armed" : "danger")" @onclick="Regenerate">
+                @(armed ? "Confirm: new certificate" : "Create new certificate")
+            </button>
+            <span class="muted small">Afterwards every tablet must install the new certificate.</span>
+        </div>
+    }
+</section>
+}
+else if (IsLocal)
+{
+    <button class="btn" @onclick="Certs.Regenerate">Create certificate again</button>
+}
+
+@code {
+    [CascadingParameter(Name = "IsLocal")] private bool IsLocal { get; set; }
+
+    private bool armed;
+
+    private static string Grouped(string hex) =>
+        string.Join(":", Enumerable.Range(0, hex.Length / 2).Select(i => hex.Substring(i * 2, 2)));
+
+    private void Regenerate()
+    {
+        if (!IsLocal) return; // blocked on the server
+        if (!armed) { armed = true; return; }
+        armed = false;
+        Certs.Regenerate();
+    }
+}

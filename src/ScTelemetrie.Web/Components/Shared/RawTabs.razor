@@ -1,0 +1,20 @@
+@* "Raw data" with sub-tabs – Data (default), Actions, Channels *@
+@inject TelemetryHub Hub
+
+<nav class="subtabs">
+    <NavLink href="raw" Match="NavLinkMatch.All">
+        Data
+        @if (Hub.ChangesUnseen && Hub.Changes is { Schema.IsEmpty: false })
+        {
+            <span class="navdot" title="Changes since last build"></span>
+        }
+    </NavLink>
+    <NavLink href="raw/actions">
+        Actions
+        @if (Hub.ChangesUnseen && Hub.Changes is { Actions.IsEmpty: false })
+        {
+            <span class="navdot" title="Changes since last build"></span>
+        }
+    </NavLink>
+    <NavLink href="raw/channels">Channels</NavLink>
+</nav>

@@ -1,0 +1,51 @@
+@* QR code for the tablet *@
+@inject ConnectInfo Info
+
+@{
+    var addresses = Info.Addresses;
+}
+
+<section class="connect @(Home ? "connect-home" : "")">
+    <div class="connect-head">
+        <h2>Connect a tablet</h2>
+        @if (Home)
+        {
+            <button type="button" class="btn small" data-hide-connect title="Hide this block – the QR code stays in Settings">Hide</button>
+        }
+    </div>
+    @if (addresses.Count == 0)
+    {
+        <div class="banner banner-error">
+            <strong>No network address found.</strong> Connect this PC to your Wi-Fi or LAN, then reload the page.
+        </div>
+    }
+    else
+    {
+        <p class="muted small connect-intro">Scan the code with the tablet's camera. The tablet must be in the same Wi-Fi as this PC. Tap the code to enlarge it.</p>
+        <div class="qr-list">
+            @foreach (var a in addresses)
+            {
+                var url = Info.UrlFor(a.Address);
+                <figure class="qr-card">
+                    <div class="qr">@((MarkupString)Info.QrFor(url))</div>
+                    <figcaption>
+                        <code>@($"http://{a.Address}:{Info.HttpPort}/")</code>
+                        @if (addresses.Count > 1)
+                        {
+                            <span class="muted small">@a.Adapter</span>
+                        }
+                    </figcaption>
+                </figure>
+            }
+        </div>
+        <p class="muted small connect-hint">
+            Tablet can't connect anymore? Scan again.<br />
+            If the tablet can resolve the PC's name, it switches to <code>@Info.NameUrl</code> by itself.
+        </p>
+    }
+</section>
+
+@code {
+    /// <summary>true = block on the start page (with "Hide").</summary>
+    [Parameter] public bool Home { get; set; }
+}

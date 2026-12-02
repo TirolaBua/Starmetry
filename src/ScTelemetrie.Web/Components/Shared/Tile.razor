@@ -1,0 +1,140 @@
+@if (!Hidden)
+{
+    <div class="tile @(Def.Wide ? "tile-wide" : "") @(Available ? "" : "tile-missing") @(HasData ? "" : "tile-nodata") @(Def.FlagOnText is null ? "" : "tile-nolabel") @StateClass" title="@Def.Path">
+        @* No heading for text flags (Breathable) – the text says it all *@
+        @if (Def.FlagOnText is null)
+        {
+            <div class="tile-label">@Def.Label</div>
+        }
+        <div class="tile-value">
+            @if (!Available)
+            {
+                <span class="muted">not in this build</span>
+            }
+            else if (!HasData)
+            {
+                <span class="muted">—</span>
+            }
+            else if (Def.MissingText is not null && !HasField)
+            {
+                <span class="muted">@Def.MissingText</span>
+            }
+            else
+            {
+                @switch (Def.Kind)
+                {
+                    case TileKind.Gauge:
+                        var cur = Num(Def.Path + ".current");
+                        var max = Num(Def.Path + ".max");
+                        <span>@Fmt(cur)<small> / @Fmt(max)</small></span>
+                        @if (max > 0)
+                        {
+                            <div class="bar"><div style="width:@(Math.Clamp(cur / max * 100, 0, 100).ToString("0.#", CultureInfo.InvariantCulture))%"></div></div>
+                        }
+                        break;
+                    case TileKind.GaugePercent:
+                        var gc = Num(Def.Path + ".current");
+                        var gm = Num(Def.Path + ".max");
+                        var gp = gm > 0 ? gc / gm * 100 : 0;
+                        <span>@Pct(gp)<small> %</small></span>
+                        <div class="bar"><div style="width:@(Math.Clamp(gp, 0, 100).ToString("0.#", CultureInfo.InvariantCulture))%"></div></div>
+                        break;
+                    case TileKind.Percent:
+                        var p = Num(Def.Path) * 100;
+                        <span>@Pct(p)<small> %</small></span>
+                        <div class="bar"><div style="width:@(Math.Clamp(p, 0, 100).ToString("0.#", CultureInfo.InvariantCulture))%"></div></div>
+                        break;
+                    case TileKind.Distance:
+                        @if (UiCatalog.FormatDistance(Num(Def.Path), De) is { } dist)
+                        {
+                            <span>@dist.Value<small> @dist.Unit</small></span>
+                        }
+                        else
+                        {
+                            <span class="muted">—</span>
+                        }
+                        break;
+                    case TileKind.Flag:
+                        @if (Def.FlagOnText is not null)
+                        {
+                            <span class="flagtext">@(Bool(Def.Path) ? Def.FlagOnText : Def.FlagOffText)</span>
+                        }
+                        else
+                        {
+                            <span>@(Bool(Def.Path) ? "ON" : "OFF")</span>
+                        }
+                        break;
+                    case TileKind.Availability:
+                        var en = Bool(Def.Path + ".enabled");
+                        var ac = Bool(Def.Path + ".active");
+                        <span>@(!en ? "n/a" : ac ? "ON" : "OFF")</span>
+                        break;
+                    case TileKind.Enum:
+                        <span>@EnumText</span>
+                        break;
+                    case TileKind.Text:
+                        <span>@(Str(Def.Path) is { Length: > 0 } s ? s : "—")</span>
+                        break;
+                    default:
+                        var n = Num(Def.Path);
+                        @if (UiCatalog.IsNoValue(n))
+                        {
+                            <span class="muted">—</span>
+                        }
+                        else
+                        {
+                            <span>@Fmt(n * Def.Scale)<small> @Def.Unit</small></span>
+                        }
+                        break;
+                }
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public TileDef Def { get; set; } = default!;
+    [Parameter, EditorRequired] public TelemetryHub Hub { get; set; } = default!;
+    [Parameter] public MissingBehavior Behavior { get; set; }
+
+    private bool Available => Hub.Schema?.HasPath(Def.Path) ?? false;
+    private bool Hidden =>
+        (!Available && Behavior == MissingBehavior.Hide && Hub.Schema is not null)
+        || (Def.HideWhenNoValue is { } dep && HasData && Raw(dep) is { } dv
+            && UiCatalog.IsNoValue(Convert.ToDouble(dv, CultureInfo.InvariantCulture)));
+
+    // the field (or, for Gauge/Availability, a sub-field) is present in the current frame
+    private bool HasField => Hub.Snapshot.ContainsKey(Def.Path)
+                             || Hub.Snapshot.Keys.Any(k => k.StartsWith(Def.Path + ".", StringComparison.Ordinal));
+
+    // does the game send the part (vehicle, actor, …) at all? Otherwise "—" instead of 0.
+    private bool HasData => Hub.State == LinkState.Streaming && Hub.SnapshotMessages.Contains(Def.Path.Split('.')[0]);
+
+    private object? Raw(string p) => Hub.Snapshot.TryGetValue(p, out var v) ? v : null;
+    private double Num(string p) => Raw(p) is { } v ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : 0;
+    private bool Bool(string p) => Raw(p) is true;
+    private string Str(string p) => Raw(p)?.ToString() ?? "";
+    private static readonly CultureInfo De = CultureInfo.GetCultureInfo("en-US");
+    private string Fmt(double v) => UiCatalog.NoNegativeZero(Def.Shown(v).ToString(Def.Format, De));
+    private static string Pct(double v) => UiCatalog.NoNegativeZero(v.ToString("0", De));
+
+    private string EnumText
+    {
+        get
+        {
+            var raw = Str(Def.Path);
+            if (raw.Length == 0) return "—";
+            var enumType = Hub.Schema?.GetField(Def.Path)?.Descriptor.EnumType?.Name;
+            return UiCatalog.ShortEnum(raw, enumType);
+        }
+    }
+
+    private string OnClass => Def.WarnWhenOn ? "on warn-on" : "on";
+
+    private string StateClass => Def.Kind switch
+    {
+        TileKind.Flag when HasData => Bool(Def.Path) ? OnClass : Def.FlagOffAlert ? "alert-tile" : "off",
+        TileKind.Availability when HasData => Bool(Def.Path + ".active") ? OnClass : "off",
+        _ => "",
+    };
+}

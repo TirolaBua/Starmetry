@@ -1,0 +1,146 @@
+@page "/raw/channels"
+@page "/channels"
+@inherits LiveComponent
+@inject SchemaCache Schemas
+
+<PageTitle>Starmetry – Channels</PageTitle>
+
+<RawTabs />
+
+<div class="toolbar">
+    <span>SC folder: <code>@SettingsStore.Current.ScRoot</code></span>
+    <button class="btn" @onclick="Hub.Rescan">Rescan</button>
+</div>
+
+<div class="toolbar">
+    @if (Hub.AutoChannel)
+    {
+        <span class="pill">Auto on</span>
+        <span class="muted">The app follows the running game.@(Hub.GameRunning == false ? " Star Citizen is not running right now." : "")</span>
+        <button class="btn small" @onclick="() => Hub.SetAutoChannel(false)">Auto off</button>
+    }
+    else
+    {
+        <span class="muted">Auto off – channel selected manually.</span>
+        <button class="btn small primary" @onclick="() => Hub.SetAutoChannel(true)">Switch automatically</button>
+    }
+</div>
+
+@if (Hub.Channels.Count == 0)
+{
+    <p>No channels found.</p>
+}
+
+<div class="cards">
+    @foreach (var c in Hub.Channels)
+    {
+        var active = Hub.Channel?.Name == c.Name;
+        var cfg = c.LoadUserCfg();
+        var schema = Schemas.TryGetLoaded(c);
+        <div class="card @(active ? "active" : "")">
+            <div class="card-head">
+                <h2>@c.Name
+                    @if (Hub.RunningChannel?.Name == c.Name)
+                    {
+                        <span class="pill running">running</span>
+                    }
+                </h2>
+                @if (active)
+                {
+                    <span class="pill">active</span>
+                }
+                else
+                {
+                    <button class="btn" @onclick="() => Hub.SelectChannel(c.Name)">Set active</button>
+                }
+            </div>
+            <dl>
+                <dt>Branch</dt><dd>@(c.Manifest?.Branch ?? "–")</dd>
+                <dt>Change</dt><dd>@(c.Manifest?.ChangeNum ?? "–")</dd>
+                <dt>Build</dt><dd>@(c.Manifest is { } m ? $"{m.BuildDate} {m.BuildTime}" : "–")</dd>
+                <dt>exe</dt><dd>@c.ExeLastWriteUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm") · @((c.ExeSize / 1048576.0).ToString("0")) MB</dd>
+                <dt>USER.cfg</dt>
+                <dd>
+                    @if (!cfg.Exists)
+                    {
+                        <span class="warn">missing</span>
+                    }
+                    else
+                    {
+                        <span>Telemetry @(cfg.TelemetryOn ? "on" : "off") · Actions @(cfg.IsOn(UserCfg.TriggerActionsEnabled) ? "on" : "off") · Port @(cfg.Port?.ToString() ?? "–")</span>
+                    }
+                </dd>
+                <dt>Schema</dt>
+                <dd>
+                    @if (schema is not null)
+                    {
+                        <span>@schema.Fields.Count fields · RPCs: @string.Join(", ", schema.Service?.Methods.Select(x => x.Name) ?? [])</span>
+                    }
+                    else if (Schemas.IsCached(c))
+                    {
+                        <span>cached (not loaded)</span>
+                    }
+                    else
+                    {
+                        <span class="muted">not extracted yet</span>
+                    }
+                </dd>
+            </dl>
+            @if (IsLocal)
+            {
+                <button class="btn small" disabled="@(busy == c.Name)" @onclick="() => ExtractAsync(c)">
+                    @(busy == c.Name ? "extracting …" : "Re-extract schema")
+                </button>
+            }
+            @if (errors.TryGetValue(c.Name, out var err))
+            {
+                <p class="warn">@err</p>
+            }
+        </div>
+    }
+</div>
+
+@if (Hub.Schema is { } s)
+{
+    var others = Others();
+    <section class="group">
+        <h2>Fields in @Hub.Channel?.Name (@Hub.Channel?.Manifest?.ChangeNum)</h2>
+        <p class="muted small">Bold = only in this build, compared with the other loaded channels.</p>
+        <div class="fieldtree">
+            @foreach (var f in s.Fields)
+            {
+                var unique = others.Count > 0 && others.All(o => !o.HasPath(f.Path));
+                <div style="padding-left:@(f.Depth * 1.2)rem" class="@(unique ? "unique" : "")">
+                    @f.Path.Split('.')[^1]@(f.IsRepeated ? "[]" : "") <span class="muted">: @f.TypeName</span>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private string? busy;
+    private readonly Dictionary<string, string> errors = new();
+    private List<TelemetrySchema> Others() =>
+        Hub.Channels.Where(c => c.BuildKey != Hub.Channel?.BuildKey)
+            .Select(c => Schemas.TryGetLoaded(c)).OfType<TelemetrySchema>().ToList();
+
+    private async Task ExtractAsync(GameChannel c)
+    {
+        if (!IsLocal) return; // only on the PC itself
+        busy = c.Name;
+        errors.Remove(c.Name);
+        try
+        {
+            await Hub.ReextractAsync(c);
+        }
+        catch (Exception ex)
+        {
+            errors[c.Name] = ex.Message;
+        }
+        finally
+        {
+            busy = null;
+        }
+    }
+}

@@ -11,7 +11,6 @@ is distributed under its own license, reproduced below.
   Grpc.Net.Client, Grpc.Net.Common,  2.85.0    Apache License 2.0
     Grpc.Core.Api
   .NET runtime and libraries         10.0      MIT
-    (incl. Microsoft.Extensions.Hosting.WindowsServices)
   ASP.NET Core (incl. Blazor)        10.0      MIT
 
 .NET and ASP.NET Core themselves contain third-party components. Their notices:

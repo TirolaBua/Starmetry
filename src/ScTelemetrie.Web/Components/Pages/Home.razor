@@ -1,0 +1,454 @@
+@page "/"
+@inherits LiveComponent
+@inject UiMessages Messages
+
+<PageTitle>Starmetry – Live</PageTitle>
+
+@{
+    var settings = SettingsStore.Current;
+    var context = Hub.Context;
+    var inShip = context == PlayerContext.Ship;
+    var onFoot = context is PlayerContext.OnFoot or PlayerContext.Eva;
+}
+
+@if (IsLocal && Hub.Channels.Count == 0)
+{
+    @* No Star Citizen folder found yet: go to the setup first *@
+    <div class="banner"><strong>Star Citizen not found yet.</strong> <a href="/settings">Open Settings</a> – it finds the game and enables telemetry.</div>
+}
+@* No QR code in Live – it is in Settings *@
+
+@if (!Hub.CharacterConnected)
+{
+    @* Without a character the area stays empty; the note is in the message line *@
+}
+else if (inShip)
+{
+    @* Ship: [values] [Flight ready + power] [Turret + Gimbal] [Decoupled/VTOL/Gear/Lights] [free] [Docking/ATC] [doors] *@
+    var powerOff = State(UiCatalog.PowerSwitches[0].StatePath) == false;
+    <div class="ship-layout">
+        <aside class="ship-left">
+            <div class="panel">
+                @foreach (var def in UiCatalog.Tiles.Where(t => t.Scope == TileScope.Always))
+                {
+                    <PanelValue Def="def" Hub="Hub" />
+                }
+            </div>
+            <div class="panel">
+                @foreach (var def in UiCatalog.Tiles.Where(t => t.Scope == TileScope.ShipPanel))
+                {
+                    <PanelValue Def="def" Hub="Hub" />
+                    @if (def.Id == "veh.shields")
+                    {
+                        <ShieldFaces Hub="Hub" />
+                    }
+                }
+            </div>
+        </aside>
+
+        <div class="stack power-col">
+            @* Flight ready turns everything on; green frame while power is off *@
+            <button class="sw sw-row ready @(powerOff ? "attention" : "") @(DateTime.UtcNow < readyBlinkUntil ? "blink3" : "")"
+                    title="@UiCatalog.FlightReadyAction"
+                    @onclick="FlightReadyAsync">
+                <span class="sw-label">Flight ready</span>
+            </button>
+            @foreach (var sw in UiCatalog.PowerSwitches.Concat(UiCatalog.PowerIndicators))
+            {
+                // [verified] interface bug: weapons reports true although power is off.
+                // If power is off, everything is off.
+                var st = sw == UiCatalog.PowerSwitches[0] || !powerOff ? State(sw.StatePath) : false;
+                var action = sw.ActionFor(st);
+                <ToggleButton Def="sw" State="st" Row="true" Tall="true" ShowState="false" Armed="IsArmed(action)"
+                              Pending="IsPending(sw, st)" Enabled="true"
+                              OnClick="a => ClickToggleAsync(sw, st, a)" />
+            }
+        </div>
+
+        @* Next to the power buttons: remote turrets, below them Gimbal lock on its own *@
+        @* Classes col-*: portrait layout (app.css) *@
+        <div class="assist-col extra-col col-turret">
+            <div class="assist-frame">
+                @for (var i = 0; i < UiCatalog.RemoteTurretActions.Count; i++)
+                {
+                    var a = UiCatalog.RemoteTurretActions[i];
+                    var no = i + 1;
+                    <button class="sw turret" title="@a" @onclick="() => ClickAsync(a)">
+                        @* Turret icon before the label *@
+                        <span class="sw-head"><PowerIcon Kind="turret" /><span class="sw-label">Turret @no</span></span>
+                    </button>
+                }
+            </div>
+            <div class="assist-frame">
+                @AssistToggle(UiCatalog.GimbalLock)
+            </div>
+        </div>
+
+        @* Right of the turrets: Decoupled, VTOL, gear, lights *@
+        <div class="assist-col extra-col col-flight">
+            <div class="assist-frame">
+                @AssistToggle(UiCatalog.Decoupled)
+                @* VTOL with an icon; while it moves, an arrow flashes in the direction of travel *@
+                @{ var vtol = DeployNow(UiCatalog.Vtol.StatePath); var vst = StateOf(UiCatalog.Vtol); var vact = UiCatalog.Vtol.ActionFor(vst); }
+                <button class="sw @VtolClass(vtol) @(IsPending(UiCatalog.Vtol, vst) ? "pending" : "")"
+                        title="@vact"
+                        @onclick="() => ClickToggleAsync(UiCatalog.Vtol, vst, vact!)">
+                    <PowerIcon Kind="@(IsOut(vtol) ? "vtol-out" : "vtol-in")" />
+                    <span class="sw-label">VTOL</span>
+                    @MoveArrow(vtol)
+                </button>
+                @* Gear with two icons (up/down); while it moves, an arrow flashes in the direction of travel *@
+                @{ var gear = GearNow; }
+                <button class="sw @GearClass(gear)"
+                        title="@($"{UiCatalog.GearToggleAction} – {GearText(gear)}")"
+                        @onclick="() => ClickAsync(UiCatalog.GearToggleAction)">
+                    @* One icon; position = colour, movement = arrow *@
+                    <PowerIcon Kind="gear-down" />
+                    <span class="sw-label">Gear</span>
+                    @MoveArrow(gear)
+                </button>
+                @* Lights: toggle only, state from lights_enabled [verified: recording 20261123-184924-PTU] *@
+                <ToggleButton Def="UiCatalog.Lights" State="State(UiCatalog.Lights.StatePath)" Armed="false" Pending="false" ShowState="false"
+                              Enabled="true" OnClick="ClickAsync" />
+            </div>
+        </div>
+
+        @* Requests: next to the VTOL frame *@
+        <div class="assist-col extra-col col-requests">
+            <div class="assist-frame">
+                <button class="sw @(DateTime.UtcNow < dockBlinkUntil ? "blink3" : "")"
+                        title="@UiCatalog.DockingRequestAction"
+                        @onclick="DockingRequestAsync">
+                    <PowerIcon Kind="radio" />
+                    <span class="sw-label">Docking</span>
+                </button>
+                <button class="sw @(DateTime.UtcNow < atcBlinkUntil ? "blink3" : "")"
+                        title="@UiCatalog.AtcRequestAction"
+                        @onclick="AtcRequestAsync">
+                    <PowerIcon Kind="radio" />
+                    <span class="sw-label">ATC</span>
+                </button>
+            </div>
+        </div>
+
+        @* free *@
+        <div class="col-free"></div>
+
+        @* Far right: door buttons stacked *@
+        <div class="door-col">
+            @foreach (var d in UiCatalog.DoorActions)
+            {
+                var active = DoorState(d);
+                <button class="sw door @(active is null ? "unknown" : "off")"
+                        title="@d.Action"
+                        @onclick="() => ClickAsync(d.Action)">
+                    @* Sliding doors or padlock as the icon *@
+                    <PowerIcon Kind="@DoorIcon(d.Action)" />
+                    <span class="sw-text">
+                        <span class="sw-label">@d.Label</span>
+                        @* "state unknown"/"no state from game" removed; a known state stays *@
+                        @if (active is not null)
+                        {
+                            <span class="sw-state">@(active == true ? d.ActiveText : d.InactiveText)</span>
+                        }
+                    </span>
+                </button>
+            }
+        </div>
+    </div>
+}
+else
+{
+    <div class="cockpit">
+        <aside class="cockpit-left">
+            <div class="panels">
+                @* Always visible: health, oxygen, hunger, thirst – icon + % stacked *@
+                <div class="panel">
+                    @foreach (var def in UiCatalog.Tiles.Where(t => t.Scope == TileScope.Always))
+                    {
+                        <PanelValue Def="def" Hub="Hub" />
+                    }
+                </div>
+            </div>
+            @if (onFoot)
+            {
+                @* On foot, stacked: Breathable, frame with heart rate/radiation/temperatures, aUEC *@
+                var brDef = Def("actor.breathable");
+                var br = State(brDef.Path);
+                <div class="panel pbox @(br == false ? "alert-box" : "")" title="@brDef.Path">
+                    <span class="pbox-text">@(br switch { true => brDef.FlagOnText, false => brDef.FlagOffText, _ => "—" })</span>
+                </div>
+                <div class="panel">
+                    @foreach (var id in EnvIds)
+                    {
+                        <PanelValue Def="Def(id)" Hub="Hub" />
+                    }
+                </div>
+                <div class="panel pbox" title="actor.state.uec_balance">
+                    <span class="pbox-uec">@Uec</span>
+                    <small class="muted">aUEC</small>
+                </div>
+            }
+        </aside>
+
+        <div class="cockpit-main">
+            @if (onFoot)
+            {
+                @* Emotes: one column per group, buttons stacked *@
+                <div class="emote-columns">
+                    @foreach (var g in UiCatalog.EmoteGroups)
+                    {
+                        <section class="emote-col">
+                            <h2>@g.Label</h2>
+                            @foreach (var e in g.Actions)
+                            {
+                                <button class="sw emote @EmoteBlinkClass(e)" title="@e" @onclick="() => EmoteAsync(e)">
+                                    @UiCatalog.ActionLabel(e)
+                                </button>
+                            }
+                        </section>
+                    }
+                </div>
+            }
+            else
+            {
+                @* Mode still unknown: all tiles *@
+                @foreach (var group in UiCatalog.Tiles.Where(t => t.Scope is TileScope.OnFoot or TileScope.Ship).GroupBy(t => t.Group))
+                {
+                    <section class="group">
+                        <h2>@group.Key</h2>
+                        <div class="tiles">
+                            @foreach (var def in group)
+                            {
+                                <Tile Def="def" Hub="Hub" Behavior="@BehaviorFor(settings, def)" />
+                            }
+                        </div>
+                    </section>
+                }
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private RenderFragment AssistToggle(ToggleDef t)
+    {
+        var st = StateOf(t);
+        var action = t.ActionFor(st);
+        // without on/off or "view only" – the colour shows the state
+        return @<ToggleButton Def="t" State="st" Armed="false" Pending="IsPending(t, st)" ShowState="false"
+                              Enabled="true" OnClick="a => ClickToggleAsync(t, st, a)" />;
+    }
+
+    private static readonly string[] EnvIds = ["actor.heartrate", "actor.radiation", "actor.bodytemp", "actor.exttemp"];
+
+    private static TileDef Def(string id) => UiCatalog.Tiles.Single(t => t.Id == id);
+
+    private string Uec =>
+        Hub.Snapshot.TryGetValue("actor.state.uec_balance", out var v) ? UiCatalog.FormatUec(Convert.ToInt64(v, CultureInfo.InvariantCulture))
+        : Hub.SnapshotMessages.Contains("actor.state") ? "0" : "—";
+
+    // ---- Landing gear ----
+    private GearState? GearNow => Hub.Snapshot.TryGetValue(UiCatalog.GearPath, out var v) ? UiCatalog.ParseGear(v.ToString()) : null;
+
+    // Icon and colour show where it IS right now – while retracting it stays "down" until it is up,
+    // while deploying "up" until it is down. Only the flashing arrow shows the movement.
+    private static bool IsOut(GearState? g) => g is GearState.Down or GearState.Retracting;
+
+    // Gear and VTOL alike – deployed blue, flashing blue while deploying or retracting, retracted grey
+    private static string GearClass(GearState? g) => g switch
+    {
+        null => "unknown",
+        GearState.Deploying or GearState.Retracting => "blue blinking",
+        GearState.Down => "blue",
+        _ => "off",
+    };
+
+    private static string VtolClass(GearState? g) => GearClass(g);
+
+    // Icon for door/port buttons
+    private static string DoorIcon(string action) => action switch
+    {
+        "v_open_all_doors" => "door-open",
+        "v_close_all_doors" => "door-closed",
+        _ when action.StartsWith("v_unlock", StringComparison.Ordinal) => "lock-open",
+        _ => "lock-closed",
+    };
+
+    // Deployment state (same enum as the gear) [verified: schema VehicleComponentDeploymentState]
+    private GearState? DeployNow(string? path) =>
+        path is not null && Hub.Snapshot.TryGetValue(path, out var v) ? UiCatalog.ParseGear(v.ToString()) : null;
+
+    // Flashing arrow: deploying = down, retracting = up
+    private static RenderFragment MoveArrow(GearState? g) => g switch
+    {
+        GearState.Deploying => @<span class="move-arrow"><PowerIcon Kind="arrow-down" /></span>,
+        GearState.Retracting => @<span class="move-arrow"><PowerIcon Kind="arrow-up" /></span>,
+        _ => @<text></text>,
+    };
+
+    private static string GearText(GearState? g) => g switch
+    {
+        GearState.Down => "down",
+        GearState.Deploying => "deploying …",
+        GearState.Retracting => "retracting …",
+        GearState.Up => "up",
+        _ => "?",
+    };
+
+    // Docking request: flash green 3× after the click
+    private DateTime dockBlinkUntil;
+
+    private async Task DockingRequestAsync()
+    {
+        dockBlinkUntil = DateTime.UtcNow.AddSeconds(1.9);
+        await TriggerAsync(UiCatalog.DockingRequestAction);
+    }
+
+    private DateTime atcBlinkUntil;
+
+    // Emote – flash green 2× after a tap, even if the action has no effect.
+    // Two alternating classes so that another tap while flashing restarts the animation.
+    private string? emoteBlink;
+    private DateTime emoteBlinkUntil;
+    private bool emoteBlinkAlt;
+
+    private string EmoteBlinkClass(string action) =>
+        action == emoteBlink && DateTime.UtcNow < emoteBlinkUntil ? (emoteBlinkAlt ? "blink2b" : "blink2a") : "";
+
+    private async Task EmoteAsync(string action)
+    {
+        emoteBlink = action;
+        emoteBlinkUntil = DateTime.UtcNow.AddSeconds(1.3);
+        emoteBlinkAlt = !emoteBlinkAlt;
+        StateHasChanged();
+        await TriggerAsync(action);
+    }
+
+    private async Task AtcRequestAsync()
+    {
+        atcBlinkUntil = DateTime.UtcNow.AddSeconds(1.9);
+        await TriggerAsync(UiCatalog.AtcRequestAction);
+    }
+
+    private bool busy;
+    private string? armedAction;
+    private DateTime armedAt;
+    private Guid? confirmation;
+
+    // Flight ready: flash green 3× after the click
+    private DateTime readyBlinkUntil;
+
+    private async Task FlightReadyAsync()
+    {
+        readyBlinkUntil = DateTime.UtcNow.AddSeconds(1.9);
+        await TriggerAsync(UiCatalog.FlightReadyAction);
+    }
+
+    // After a click: which state is expected until the game reports it (max. 10 s)
+    private string? pendingPath;
+    private bool pendingTarget;
+    private DateTime pendingSince;
+
+    private bool IsPending(ToggleDef t, bool? state)
+    {
+        if (pendingPath is null || t.StatePath != pendingPath) return false;
+        if (state == pendingTarget || DateTime.UtcNow - pendingSince > TimeSpan.FromSeconds(10))
+        {
+            pendingPath = null;
+            return false;
+        }
+        return true;
+    }
+
+    private async Task ClickToggleAsync(ToggleDef t, bool? state, string action)
+    {
+        var ok = await TriggerAsync(action);
+        if (ok && t.StatePath is not null && state is bool current)
+        {
+            pendingPath = t.StatePath;
+            pendingTarget = !current;
+            pendingSince = DateTime.UtcNow;
+        }
+    }
+
+    private static MissingBehavior BehaviorFor(AppSettings settings, TileDef def) =>
+        settings.ElementBehavior.TryGetValue(def.Id, out var b) ? b : settings.DefaultMissingBehavior;
+
+    // ---- States from the frame (null = unknown) ----
+
+    private static string Parent(string path) => path[..path.LastIndexOf('.')];
+
+    /// <summary>State of a button: bool field, inverted, or enum (see ToggleDef).</summary>
+    private bool? StateOf(ToggleDef t)
+    {
+        if (t.TrueEnumSuffixes is { } suffixes)
+        {
+            if (t.StatePath is null || !Hub.Snapshot.TryGetValue(t.StatePath, out var v) || v.ToString() is not { Length: > 0 } s
+                || s.EndsWith("_UNSPECIFIED", StringComparison.Ordinal)) return null;
+            return suffixes.Any(x => s.EndsWith(x, StringComparison.Ordinal));
+        }
+        var b = State(t.StatePath);
+        return t.Invert ? !b : b;
+    }
+
+    /// <summary>bool field; proto3 omits false: parent message present and field missing = false.</summary>
+    private bool? State(string? path)
+    {
+        if (path is null || !Hub.SnapshotMessages.Contains(Parent(path))) return null;
+        return Hub.Snapshot.TryGetValue(path, out var v) && v is true;
+    }
+
+    private bool? DoorState(DoorDef d)
+    {
+        if (d.StatePath is null || d.ActiveValue is null) return null;
+        if (!Hub.Snapshot.TryGetValue(d.StatePath, out var v) || v.ToString() is not { Length: > 0 } s) return null;
+        if (s.EndsWith("_UNSPECIFIED", StringComparison.Ordinal)) return null;
+        return s.EndsWith(d.ActiveValue, StringComparison.Ordinal);
+    }
+
+    // ---- Actions ----
+
+    private bool CanTrigger(string? action) =>
+        action is not null && Hub.State == LinkState.Streaming && Hub.Schema is { CanTrigger: true }
+        && (Hub.Actions.Count == 0 || Hub.Actions.Any(a => a.Name == action));
+
+    private bool IsArmed(string? action) =>
+        action is not null && armedAction == action && DateTime.UtcNow - armedAt < TimeSpan.FromSeconds(8);
+
+    private async Task ClickAsync(string? action) => await TriggerAsync(action);
+
+    /// <summary>Triggers; true = the game accepted the action.
+    /// All buttons are always enabled. If the action is not available (no connection, not in game,
+    /// action missing) or the game rejects it, nothing happens – no message, no error.</summary>
+    private async Task<bool> TriggerAsync(string? action)
+    {
+        if (action is null || busy || !CanTrigger(action)) return false;
+        if (UiCatalog.IsDangerous(action) && !IsArmed(action))
+        {
+            // first click: arm, get a token from the server
+            armedAction = action;
+            armedAt = DateTime.UtcNow;
+            confirmation = Hub.RequestConfirmation(action);
+            Messages.Set($"Tap again to confirm: {UiCatalog.ActionLabel(action)}", UiMessageKind.Warn, TimeSpan.FromSeconds(8));
+            return false;
+        }
+
+        busy = true;
+        try
+        {
+            var r = await Hub.TriggerAsync(action, null, armedAction == action ? confirmation : null);
+            if (!r.Ok) return false;
+            Messages.Set($"{UiCatalog.ActionLabel(action)}: {UiCatalog.ShortEnum(r.Status, "TriggerGameActionStatus")} {r.Message}".TrimEnd(),
+                r.Ok ? UiMessageKind.Ok : UiMessageKind.Fail, TimeSpan.FromSeconds(15),
+                detail: $"{action} → {r.Status}");
+            return r.Ok;
+        }
+        finally
+        {
+            busy = false;
+            armedAction = null;
+            confirmation = null;
+        }
+    }
+}

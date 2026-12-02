@@ -1,0 +1,211 @@
+@* Star Citizen folder + turning on telemetry, in Settings → Basic.
+   Only on the gaming PC (the page only includes the component if IsLocal; actions check IsLocal as well). *@
+@implements IDisposable
+@inject SettingsStore Store
+@inject TelemetryHub Hub
+
+@{
+    var channels = ChannelScanner.Scan(root);
+    var rootOk = channels.Count > 0;
+}
+
+
+@* ---------- Step 1: Star Citizen folder ---------- *@
+<section class="setup-step @(rootOk ? "done" : "")">
+    <h2><span class="step-mark">@(rootOk ? "✓" : "1")</span> Star Citizen folder</h2>
+    @if (rootOk && !changing)
+    {
+        <p><code>@root</code></p>
+        <p class="muted small">Channels: @string.Join(", ", channels.Select(c => c.Name))</p>
+        <button class="btn small" @onclick="StartChange">Change</button>
+    }
+    else
+    {
+        @if (searching)
+        {
+            <p class="muted">Searching for Star Citizen …</p>
+        }
+        else if (candidates is { Count: > 0 })
+        {
+            <p>@(candidates.Count == 1 ? "Found:" : "Found more than one – pick the one you play with:")</p>
+            @foreach (var c in candidates)
+            {
+                <div class="row">
+                    <button class="btn primary" @onclick="() => Use(c.Root)">Use</button>
+                    <code>@c.Root</code>
+                    <span class="muted small">@string.Join(", ", c.Channels) · @c.Source</span>
+                </div>
+            }
+        }
+        else if (candidates is not null)
+        {
+            <p class="warn">Star Citizen was not found automatically.</p>
+        }
+
+        <p class="muted small">Or enter the folder by hand – “Roberts Space Industries”, “StarCitizen” or a channel folder like “LIVE” all work:</p>
+        <div class="row">
+            <input class="input wide" @bind="manual" @bind:event="oninput" placeholder="@AppSettings.DefaultScRoot" />
+            <button class="btn" @onclick="UseManual">Use</button>
+            @if (rootOk)
+            {
+                <button class="btn small" @onclick="() => changing = false">Cancel</button>
+            }
+        </div>
+        @if (manualMessage is not null)
+        {
+            <p class="warn">@manualMessage</p>
+        }
+        }
+</section>
+
+@* ---------- Step 2: turn on telemetry in the game ---------- *@
+@{
+    var results = rootOk ? channels.Select(c => (Channel: c, Result: TelemetrySetup.Check(c))).ToList() : [];
+    var allOk = rootOk && results.All(r => r.Result.Ok);
+}
+<section class="setup-step @(allOk ? "done" : "") @(rootOk ? "" : "disabled")">
+    <h2><span class="step-mark">@(allOk ? "✓" : "2")</span> Enable telemetry in the game</h2>
+    @if (!rootOk)
+    {
+        <p class="muted">First choose the Star Citizen folder.</p>
+    }
+    else
+    {
+        <table class="grid setup-table">
+            @foreach (var (c, r) in results)
+            {
+                var needsAttr = TelemetrySetup.AttributeKeysFor(c).Count > 0;
+                <tr>
+                    <td>@c.Name</td>
+                    <td class="muted small">@(c.Manifest?.Branch ?? "")</td>
+                    <td>
+                        @if (r.Error is not null)
+                        {
+                            <span class="warn">error: @r.Error</span>
+                        }
+                        else if (r.Ok)
+                        {
+                            <span class="ok">✓ enabled</span>
+                            @if (needsAttr && !r.AttributesExists)
+                            {
+                                <span class="muted small"> – start this channel once, then come back here</span>
+                            }
+                        }
+                        else
+                        {
+                            <span class="warn">not enabled</span>
+                            <span class="muted small">(@string.Join(", ", r.CfgMissing.Concat(r.AttributesMissing)))</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </table>
+
+        @if (!allOk)
+        {
+            @if (gameRunning)
+            {
+                <p class="warn">Star Citizen is running. Close the game first – it may overwrite its settings when it exits.</p>
+            }
+            <div class="row">
+                <button class="btn primary" disabled="@gameRunning" @onclick="Enable">Enable telemetry</button>
+                <button class="btn small" @onclick="RefreshGame">Check again</button>
+            </div>
+        }
+        else if (justEnabled)
+        {
+            <p class="ok">Done. Start Star Citizen – the app connects as soon as you are in the game.</p>
+        }
+        <p class="muted small">
+            Changes only the needed lines in <code>USER.cfg</code> and <code>attributes.xml</code> of each channel.
+            Before the first change a backup is kept next to the file (<code>.bak</code>).
+        </p>
+    }
+</section>
+
+
+@code {
+    [CascadingParameter(Name = "IsLocal")] private bool IsLocal { get; set; }
+
+    private string root = "";
+    private string manual = "";
+    private string? manualMessage;
+    private bool changing;
+    private bool searching;
+    private bool gameRunning;
+    private bool justEnabled;
+    private IReadOnlyList<ScRootCandidate>? candidates;
+    private CancellationTokenSource? _cts;
+
+    protected override void OnInitialized()
+    {
+        root = Store.Current.ScRoot;
+        gameRunning = RunningGame.IsAnyRunning();
+        if (IsLocal && ChannelScanner.Scan(root).Count == 0) _ = SearchAsync(autoApply: true);
+    }
+
+    private void StartChange()
+    {
+        changing = true;
+        manual = root;
+        _ = SearchAsync(autoApply: false);
+    }
+
+    private async Task SearchAsync(bool autoApply)
+    {
+        if (!IsLocal) return;
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        searching = true;
+        try
+        {
+            var found = await Task.Run(ScFolderFinder.Find, token);
+            if (token.IsCancellationRequested) return;
+            candidates = found;
+            // one hit → take it right away
+            if (autoApply && found.Count == 1) Use(found[0].Root);
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            searching = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void Use(string newRoot)
+    {
+        if (!IsLocal) return; // blocked on the server
+        if (ChannelScanner.Scan(newRoot).Count == 0) return;
+        Store.Update(s => s.ScRoot = newRoot);
+        root = newRoot;
+        changing = false;
+        manualMessage = null;
+    }
+
+    private void UseManual()
+    {
+        var r = ScFolderFinder.NormalizeToRoot(manual);
+        if (r is null)
+        {
+            manualMessage = "No Star Citizen installation found there (looking for <channel>\\Bin64\\StarCitizen.exe).";
+            return;
+        }
+        Use(r);
+    }
+
+    private void RefreshGame() => gameRunning = RunningGame.IsAnyRunning();
+
+    private void Enable()
+    {
+        if (!IsLocal) return; // only on the gaming PC
+        RefreshGame();
+        if (gameRunning) return;
+        foreach (var c in ChannelScanner.Scan(root)) TelemetrySetup.Enable(c);
+        justEnabled = true;
+        Hub.Rescan();
+    }
+
+    public void Dispose() => _cts?.Cancel();
+}
