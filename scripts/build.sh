@@ -1,70 +1,37 @@
 #!/usr/bin/env bash
-# Builds the setup exe or the files for a GitHub release. Linux, dotnet 10 on the PATH.
+# Builds the program files for the setup and signs the release. Linux, dotnet 10 on the PATH.
+# The setup exe itself is built on Windows with Inno Setup: installer\build-setup.bat (ISCC.exe).
 #
-#   scripts/build.sh setup [output folder]
-#     → <output folder>/Starmetry-Setup-<v>.exe and <output folder>/pub (normal publish folder, used for update\)
-#     The single-file exe contains the program files (wwwroot, appsettings.json …) as the embedded
-#     Starmetry.Payload.zip; the setup unpacks them to %LOCALAPPDATA%\Programs\Starmetry.
-#     1. publish normally  2. everything except the exe as a ZIP  3. publish again, with the ZIP
+#   scripts/build.sh publish [output folder]
+#     → publish\win-x64\ (default): self-contained folder (no single file), input for installer\Starmetry.iss
 #
-#   scripts/build.sh release <release-key.pem> [output folder]
-#     → <output folder>/<v>/:
-#       Starmetry-Setup-<v>.exe           setup for download
-#       Starmetry-<v>-win-x64.zip (+.sig) package for the auto-update (content = publish folder), signed ECDSA P-256
+#   scripts/build.sh release <release-key.pem> [setup folder] [output folder]
+#     → publish\release\<v>\ (default):
+#       Starmetry-Setup-<v>.exe (+ .sig)  setup for download and for the auto-update, signed ECDSA P-256
 #       SHA256SUMS.txt, THIRD-PARTY-NOTICES.txt
+#     The setup is taken from publish\setup\ (default), built before with installer\build-setup.bat.
 #     notes.md ("What's new") is written separately; it becomes the text of the release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 V=$(grep -o "<Version>[^<]*" Directory.Build.props | cut -d'>' -f2)
 
-zip_dir() { # zip_dir <folder> <zip> [file to leave out]
-    python3 - "$@" <<'PY'
-import os, sys, zipfile
-src, dst = sys.argv[1], sys.argv[2]
-skip = sys.argv[3] if len(sys.argv) > 3 else None
-with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as z:
-    for root, _, files in os.walk(src):
-        for f in sorted(files):
-            full = os.path.join(root, f)
-            rel = os.path.relpath(full, src).replace(os.sep, "/")
-            if rel != skip:
-                z.write(full, rel)
-print(f"{os.path.basename(dst)}: {len(zipfile.ZipFile(dst).namelist())} files")
-PY
-}
-
-build_setup() { # build_setup <output folder>
-    local out=$1 pub1 payload
-    pub1=$(mktemp -d)
-    payload=$(mktemp -d)/payload.zip
-    local args=(-c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true)
-
-    dotnet publish src/ScTelemetrie.Web "${args[@]}" -o "$pub1" >/dev/null
-    rm -f "$pub1"/*.pdb
+build_publish() { # build_publish <output folder>
+    local out=$1
+    rm -rf "$out"; mkdir -p "$out"
+    dotnet publish src/ScTelemetrie.Web -c Release -r win-x64 --self-contained -o "$out" >/dev/null
+    rm -f "$out"/*.pdb
     # without blazor.web.js the UI does not work (it was missing e.g. with OutputType WinExe)
-    test -f "$pub1/wwwroot/_framework/blazor.web.js" || { echo "ERROR: wwwroot/_framework/blazor.web.js is missing from the publish output" >&2; exit 1; }
-    zip_dir "$pub1" "$payload" Starmetry.exe
-
-    rm -rf "$out/pub"; mkdir -p "$out"
-    dotnet publish src/ScTelemetrie.Web "${args[@]}" -p:SetupPayload="$payload" -o "$out/pub" >/dev/null
-    rm -f "$out/pub"/*.pdb
-    # the program files must be identical in both passes
-    diff -rq -x Starmetry.exe "$pub1" "$out/pub"
-    cp "$out/pub/Starmetry.exe" "$out/Starmetry-Setup-$V.exe"
-    rm -rf "$pub1" "$(dirname "$payload")"
-    ls -la "$out/Starmetry-Setup-$V.exe"
+    test -f "$out/wwwroot/_framework/blazor.web.js" || { echo "ERROR: wwwroot/_framework/blazor.web.js is missing from the publish output" >&2; exit 1; }
+    test -f "$out/Starmetry.exe" || { echo "ERROR: Starmetry.exe is missing" >&2; exit 1; }
+    echo "Starmetry $V: $(find "$out" -type f | wc -l) files in $out"
 }
 
-build_release() { # build_release <release-key.pem> <output folder>
-    local key=$1 out=$2/$V build zip pub
-    build=$(mktemp -d)
-    build_setup "$build"
+build_release() { # build_release <release-key.pem> <setup folder> <output folder>
+    local key=$1 setup=$2/Starmetry-Setup-$V.exe out=$3/$V pub
+    test -f "$setup" || { echo "ERROR: $setup is missing – build it first with installer\\build-setup.bat" >&2; exit 1; }
     mkdir -p "$out"
-    cp "$build/Starmetry-Setup-$V.exe" "$out/"
-    zip="$out/Starmetry-$V-win-x64.zip"
-    rm -f "$zip"
-    zip_dir "$build/pub" "$zip"
-    dotnet run --project tools/ScTelemetrie.Tool -c Release -- sign "$zip" "$key" >/dev/null
+    cp "$setup" "$out/"
+    dotnet run --project tools/ScTelemetrie.Tool -c Release -- sign "$out/Starmetry-Setup-$V.exe" "$key" >/dev/null
     # verify against the public key built into the exe
     pub=$(mktemp)
     python3 - src/ScTelemetrie.Core/Update/Update.cs "$pub" <<'PY'
@@ -72,14 +39,14 @@ import re, sys
 s = open(sys.argv[1], encoding="utf-8").read()
 open(sys.argv[2], "w").write(re.search(r"-----BEGIN PUBLIC KEY-----.*?-----END PUBLIC KEY-----", s, re.S).group(0) + "\n")
 PY
-    dotnet run --project tools/ScTelemetrie.Tool -c Release -- verify "$zip" "$pub"
+    dotnet run --project tools/ScTelemetrie.Tool -c Release -- verify "$out/Starmetry-Setup-$V.exe" "$pub"
     cp THIRD-PARTY-NOTICES.txt "$out/"
-    (cd "$out" && sha256sum "Starmetry-Setup-$V.exe" "Starmetry-$V-win-x64.zip" > SHA256SUMS.txt && cat SHA256SUMS.txt)
-    rm -rf "$build" "$pub"
+    (cd "$out" && sha256sum "Starmetry-Setup-$V.exe" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+    rm -f "$pub"
 }
 
 case "${1:-}" in
-    setup)   build_setup "${2:-$HOME/setup-out}" ;;
-    release) build_release "${2:?path to release-key.pem}" "${3:-$HOME/release-out}" ;;
-    *)       echo "usage: scripts/build.sh setup [output folder] | release <release-key.pem> [output folder]" >&2; exit 2 ;;
+    publish) build_publish "${2:-publish/win-x64}" ;;
+    release) build_release "${2:?path to release-key.pem}" "${3:-publish/setup}" "${4:-publish/release}" ;;
+    *)       echo "usage: scripts/build.sh publish [output folder] | release <release-key.pem> [setup folder] [output folder]" >&2; exit 2 ;;
 esac

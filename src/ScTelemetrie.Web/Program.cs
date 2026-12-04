@@ -4,8 +4,8 @@ using ScTelemetrie.Web.Components;
 using ScTelemetrie.Web.Services;
 using ScTelemetrie.Web.Setup;
 
-// The exe is its own setup – a double click installs, --uninstall removes,
-// --server is the web app in the background (see Setup/SetupCommand.cs).
+// Inno Setup installs Starmetry (installer\Starmetry.iss). The exe without arguments is the launcher
+// behind the shortcut, --server is the web app in the background (see Setup/SetupCommand.cs).
 if (SetupCommand.TryRun(args) is { } setupExit) return setupExit;
 var webArgs = SetupCommand.WebArgs(args);
 
@@ -25,11 +25,14 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 // the files are in wwwroot and this call changes nothing.
 builder.WebHost.UseStaticWebAssets();
 
-// Data next to the app: settings.json and schemas\
-var dataDir = AppContext.BaseDirectory;
-var settingsStore = new SettingsStore(Path.Combine(dataDir, "settings.json"));
+// Data in its own folder (%LOCALAPPDATA%\Starmetry, see AppPaths), not next to the exe.
+// First start of 0.22: copy the data of 0.21 and older from the program folder.
+var paths = AppData.Paths;
+var migrated = AppData.Prepare();
+builder.Services.AddSingleton(paths);
+var settingsStore = new SettingsStore(paths.SettingsFile);
 builder.Services.AddSingleton(settingsStore);
-builder.Services.AddSingleton(sp => new HttpsCertificateService(dataDir, sp.GetRequiredService<ILogger<HttpsCertificateService>>()));
+builder.Services.AddSingleton(sp => new HttpsCertificateService(paths.CertDir, sp.GetRequiredService<ILogger<HttpsCertificateService>>()));
 
 // HTTP for tablets and the certificate download, HTTPS for features the browser only
 // allows in secure contexts (keeping the screen awake). Ports from settings.json.
@@ -47,17 +50,16 @@ builder.WebHost.ConfigureKestrel(o =>
         }));
     }
 });
-var schemaCache = new SchemaCache(Path.Combine(dataDir, "schemas"));
+var schemaCache = new SchemaCache(paths.SchemasDir);
 builder.Services.AddSingleton(schemaCache);
 // Changes since the last build (changes\)
-builder.Services.AddSingleton(new BuildChangeTracker(Path.Combine(dataDir, "changes"), schemaCache, Path.Combine(dataDir, "recordings")));
+builder.Services.AddSingleton(new BuildChangeTracker(paths.ChangesDir, schemaCache, paths.RecordingsDir));
 builder.Services.AddSingleton<TelemetryHub>();
 // QR code and addresses for the tablet
 builder.Services.AddSingleton<ConnectInfo>();
 builder.Services.AddScoped<UiMessages>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TelemetryHub>());
-builder.Services.AddHostedService<SelfUpdater>();
-// Auto-update via GitHub Releases
+// Auto-update via GitHub Releases (downloads and starts the setup)
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 
@@ -65,6 +67,10 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+
+if (migrated.Count > 0)
+    app.Logger.LogWarning("Copied the data of an older version from {Legacy} to {Data}: {Items}", AppData.LegacyDir, paths.DataDir, string.Join(", ", migrated));
+AppStatus.Write(paths, app.Logger);
 
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
@@ -80,7 +86,7 @@ app.MapGet("/certificate.crt", (HttpsCertificateService certs) =>
     certs.Current is { } c
         ? Results.File(c.CaDer, "application/x-x509-ca-cert", "Starmetry-CA.crt")
         : Results.Problem("No HTTPS certificate: " + certs.Error, statusCode: 503));
-// Quit – only from the PC itself (setup before copying, button in Settings)
+// Quit – only from the PC itself (setup before replacing the files, button in Settings)
 app.MapPost("/quit", (HttpContext ctx, IHostApplicationLifetime life) =>
 {
     if (!ScTelemetrie.Core.Security.NetworkPolicy.IsLoopback(ctx.Connection.RemoteIpAddress)) return Results.StatusCode(403);
@@ -104,7 +110,7 @@ if (autostartSplash is not null && OperatingSystem.IsWindows())
     app.Lifetime.ApplicationStarted.Register(() =>
     {
         if (!OperatingSystem.IsWindows()) return;
-        autostartSplash.SetStatus($"Version {SelfUpdater.Version} is running", ok: true);
+        autostartSplash.SetStatus($"Version {AppInfo.Version} is running", ok: true);
         _ = Task.Delay(TimeSpan.FromSeconds(2.5)).ContinueWith(_ =>
         {
             if (OperatingSystem.IsWindows()) autostartSplash.Dispose();

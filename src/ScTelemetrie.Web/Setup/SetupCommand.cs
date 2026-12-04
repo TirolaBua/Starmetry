@@ -7,16 +7,13 @@ using ScTelemetrie.Core.Update;
 namespace ScTelemetrie.Web.Setup;
 
 /// <summary>
-/// Decides at start-up how the exe runs (no service, no firewall rule):
-///   double click on the setup exe        → install for this user, start in the background, browser on /settings
-///   shortcut "Starmetry" (installed)     → starts the app in the background if needed and opens the browser
+/// Decides at start-up how the exe runs (no service, no firewall rule; Inno Setup installs and updates):
+///   shortcut "Starmetry" (no arguments)  → starts the app in the background if needed and opens the browser
+///   --installed                          → like the shortcut, browser on /settings (end of the interactive setup)
 ///   --server                             → the web app itself (no window; this is how the shortcut starts it)
-///   --uninstall                          → uninstall (from "Installed apps")
 ///   --console                            → the web app with a console window (development, troubleshooting)
 ///   --autostart                          → Run entry at sign-in: launcher, starts --autostart-run without a window
 ///   --autostart-run                      → like --server, with splash screen; if Starmetry is already running, exit quietly
-///   --after-update                       → in addition to --server: restart after an update, waits for the old instance
-///   --guard &lt;version&gt; &lt;folder&gt;         → guard after an update (Setup/UpdateGuard.cs)
 /// --server/--autostart/--console run only once (SingleInstance, below).
 /// On Linux, in Development or with other arguments → normal start.
 /// </summary>
@@ -24,21 +21,19 @@ public static class SetupCommand
 {
     public const string Server = "--server";
     public const string Console = "--console";
-    public const string AfterUpdate = "--after-update";
+    public const string Installed = "--installed";
 
-    /// <summary>Exit code if it ran as setup/launcher; null = start the web app.</summary>
+    /// <summary>Exit code if it ran as launcher; null = start the web app.</summary>
     public static int? TryRun(string[] args)
     {
         if (!OperatingSystem.IsWindows()) return null;
-        if (Has(args, UpdateGuard.Arg)) return UpdateGuard.Run(args);
-        if (Has(args, "--uninstall")) return WindowsSetup.Uninstall(args);
         if (Has(args, Autostart.Arg))
         {
             // Run entry → release the console window right away, start the server without a window
             NativeConsole.Hide();
             try
             {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, Autostart.RunArg)
+                Process.Start(new ProcessStartInfo(Environment.ProcessPath!, Autostart.RunArg)
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -52,19 +47,17 @@ public static class SetupCommand
             }
         }
         if (Has(args, Server) || Has(args, Autostart.RunArg))
-        {
-            // only once; after an update the new instance waits for the old one
-            return SingleInstance.Enter(console: false, autostart: Has(args, Autostart.RunArg), afterUpdate: Has(args, AfterUpdate));
-        }
+            return SingleInstance.Enter(console: false, autostart: Has(args, Autostart.RunArg));
         if (Has(args, Console))
         {
             NativeConsole.Show();
-            return SingleInstance.Enter(console: true, autostart: false, afterUpdate: false);
+            return SingleInstance.Enter(console: true, autostart: false);
         }
+        if (Has(args, Installed)) return Launcher.Open("/settings");
         if (string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase))
             return null;
         if (args.Length > 0) return null;
-        return WindowsSetup.Launch();
+        return Launcher.Open("/");
     }
 
     /// <summary>true if the app runs from the install folder and looks for its files there.</summary>
@@ -75,9 +68,66 @@ public static class SetupCommand
     public static string[] WebArgs(string[] args) =>
         args.Where(a => !Own.Contains(a)).ToArray();
 
-    private static readonly HashSet<string> Own = new(StringComparer.OrdinalIgnoreCase) { Console, Server, AfterUpdate, Autostart.Arg, Autostart.RunArg };
+    private static readonly HashSet<string> Own = new(StringComparer.OrdinalIgnoreCase) { Console, Server, Installed, Autostart.Arg, Autostart.RunArg };
 
     internal static bool Has(string[] args, string name) => args.Any(a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>Data folder of this process (<see cref="AppPaths"/>) and the HTTP port from its settings.json.</summary>
+public static class AppData
+{
+    public static AppPaths Paths { get; } = AppPaths.Resolve(
+        AppContext.BaseDirectory,
+        OperatingSystem.IsWindows(),
+        string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase),
+        Environment.GetEnvironmentVariable(AppPaths.DataDirVariable),
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+    /// <summary>Program folder of 0.21 and older – there the data was next to the exe.</summary>
+    public static string LegacyDir =>
+        InstallPlan.InstallDirUnder(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+    public static int HttpPort()
+    {
+        try { return InstallPlan.ReadPort(File.ReadAllText(Paths.SettingsFile), "HttpPort", InstallPlan.DefaultHttpPort); }
+        catch (Exception) { return InstallPlan.DefaultHttpPort; }
+    }
+
+    /// <summary>
+    /// Before the first start: copy the data of 0.21 and older from the program folder (once),
+    /// otherwise create settings.json with a free port (5090 or the next free one).
+    /// </summary>
+    public static IReadOnlyList<string> Prepare()
+    {
+        Directory.CreateDirectory(Paths.DataDir);
+        IReadOnlyList<string> copied = [];
+        if (OperatingSystem.IsWindows())
+        {
+            try { copied = LegacyData.CopyIfNeeded(LegacyDir, Paths.DataDir); }
+            catch (Exception) { /* then start with new settings */ }
+        }
+        if (!File.Exists(Paths.SettingsFile))
+        {
+            var port = InstallPlan.PickPort(InstallPlan.DefaultHttpPort, IsPortFree);
+            File.WriteAllText(Paths.SettingsFile, InstallPlan.NewSettings(port));
+        }
+        return copied;
+    }
+
+    private static bool IsPortFree(int port)
+    {
+        try
+        {
+            var l = new TcpListener(System.Net.IPAddress.Any, port);
+            l.Start();
+            l.Stop();
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
+    }
 }
 
 /// <summary>
@@ -92,19 +142,19 @@ internal static class SingleInstance
     private static Mutex? _held; // hold until the process exits
 
     /// <summary>Exit code if an instance is already running; null = continue starting.</summary>
-    public static int? Enter(bool console, bool autostart, bool afterUpdate)
+    public static int? Enter(bool console, bool autostart)
     {
         if (!OperatingSystem.IsWindows()) return null;
         var port = OwnPort();
-        var acquired = TryAcquire(afterUpdate ? TimeSpan.FromSeconds(30) : TimeSpan.Zero);
+        // After an update the setup starts the new version while the old one may still be ending:
+        // wait up to 30 s for the lock (the setup stops the old instance before it copies the files).
+        var acquired = TryAcquire(autostart ? TimeSpan.Zero : TimeSpan.FromSeconds(30));
         var other = !acquired;
         if (!other)
         {
-            // after an update the old instance holds the port for a moment
-            if (afterUpdate) WaitForPortFree(port, TimeSpan.FromSeconds(30));
+            WaitForPortFree(port, TimeSpan.FromSeconds(10));
             other = Answers(port);
-            // We hold the lock, but the port answers: usually the old instance shortly after an update
-            // (an older version starts the new one without --after-update and exits about 1 s later). Wait briefly.
+            // We hold the lock, but the port answers: an old instance without the lock (0.18 and older) – wait briefly.
             for (var i = 0; other && i < 10; i++)
             {
                 Thread.Sleep(500);
@@ -155,8 +205,7 @@ internal static class SingleInstance
 
     private static int OwnPort()
     {
-        try { return InstallPlan.ReadPort(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "settings.json")), "HttpPort", InstallPlan.DefaultHttpPort); }
-        catch (Exception) { return InstallPlan.DefaultHttpPort; }
+        return AppData.HttpPort();
     }
 
     private static bool Answers(int port)

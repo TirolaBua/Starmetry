@@ -18,17 +18,20 @@ dotnet test
 The web page listens on `http://localhost:5090` (port from `settings.json`, see below).
 On the first LAN access Windows asks whether Starmetry may use the network.
 
-**Setup exe** (Linux or WSL, `dotnet` on the PATH):
+**Setup exe** – two steps:
 
-```
-bash scripts/build.sh setup [output folder]
-```
+1. Program files (Linux or WSL, `dotnet` on the PATH): `bash scripts/build.sh publish`
+   → `publish/win-x64/`, a self-contained folder (no single file).
+2. Setup (Windows, [Inno Setup](https://jrsoftware.org/isinfo.php) installed): `installer\build-setup.bat`
+   → `publish\setup\Starmetry-Setup-<version>.exe` (script: `installer/Starmetry.iss`).
 
-This produces `Starmetry-Setup-<version>.exe`, a self-contained single-file exe that carries the
-program files as an embedded ZIP. Double-clicking it installs Starmetry for the current Windows user
-to `%LOCALAPPDATA%\Programs\Starmetry` – no administrator rights, no Windows service, no firewall rule.
+The setup installs Starmetry for the current Windows user to `%LOCALAPPDATA%\Programs\Starmetry` –
+no administrator rights, no Windows service, no firewall rule. Uninstalling (Windows "Installed apps")
+removes the program, the data folder and the autostart entry.
 
-**Release files** (setup, signed update package, checksums): `scripts/build.sh release <release-key.pem> [output folder]`.
+**Release files** (signed setup, checksums): `scripts/build.sh release <release-key.pem>` → `publish/release/<version>/`.
+The auto-update downloads `Starmetry-Setup-<version>.exe` and `.sig` from the latest GitHub release, checks the
+signature and runs the setup with `/SILENT` (progress window, no questions).
 The private signing key is not part of the repository; the public key is in
 `src/ScTelemetrie.Core/Update/Update.cs` (`UpdatePublicKey`).
 
@@ -38,12 +41,11 @@ The version number is in `Directory.Build.props`.
 
 | Argument | Meaning |
 |---|---|
-| (none) | setup exe: install for this user; installed exe: start in the background if needed and open the browser |
+| (none) | start in the background if needed and open the browser (shortcut "Starmetry") |
+| `--installed` | the same, browser on `/settings` (end of the setup) |
 | `--server` | the web app in the background, without a window |
 | `--console` | the web app with a console window (troubleshooting) |
-| `--uninstall` | remove Starmetry (used by "Installed apps") |
 | `--autostart`, `--autostart-run` | "Start with Windows" (Run entry) |
-| `--after-update`, `--guard` | used by the auto-update |
 
 Details: `src/ScTelemetrie.Web/Setup/SetupCommand.cs`.
 
@@ -78,7 +80,9 @@ The schema extractor is an independent implementation. The idea of reading the s
 
 ## Runtime data
 
-Everything lives next to the exe (when installed: `%LOCALAPPDATA%\Programs\Starmetry`):
+Data is kept apart from the program, in `%LOCALAPPDATA%\Starmetry` (outside Windows and in Development: next to the exe;
+`STARMETRY_DATA_DIR` overrides it). On the first start of 0.22 the data of older versions is copied from
+`%LOCALAPPDATA%\Programs\Starmetry`. See `src/ScTelemetrie.Core/Install/AppPaths.cs`.
 
 | File/folder | Content |
 |---|---|
@@ -87,7 +91,9 @@ Everything lives next to the exe (when installed: `%LOCALAPPDATA%\Programs\Starm
 | `changes\` | what a build has that is new compared to the previous build of the same channel |
 | `recordings\` | recordings (see below) |
 | `https.pfx`, `https-ca.crt` | certificate for HTTPS on the LAN (optional) |
-| `status.json`, `update-result.json`, `install.log` | running version, result of the last update, setup log |
+| `status.json` | running version (and the previous one after an update) |
+| `logs\` | setup logs of updates |
+| `download\` | setup of a running update (removed on the next start) |
 
 ## Tests
 

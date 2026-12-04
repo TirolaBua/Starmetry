@@ -100,7 +100,7 @@
         <div class="upd-dialog" @onclick:stopPropagation="true">
             <h2>Update</h2>
             <p>Update to version <strong>@ReleaseInfo.Format(offer.Version)</strong>?</p>
-            <p class="muted small">Running: @SelfUpdater.Version. Starmetry restarts by itself; the page reconnects.</p>
+            <p class="muted small">Running: @AppInfo.Version. The setup installs it and restarts Starmetry; the page reconnects.</p>
             @if (!string.IsNullOrWhiteSpace(offer.Notes))
             {
                 <pre class="upd-notes">@ShortNotes(offer.Notes)</pre>

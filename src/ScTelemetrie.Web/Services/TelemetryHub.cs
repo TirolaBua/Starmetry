@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using ScTelemetrie.Core.Catalog;
 using ScTelemetrie.Core.Channels;
@@ -45,13 +45,13 @@ public sealed class TelemetryHub : BackgroundService
     private readonly string _recordingsDir;
     private FrameRecorder? _recorder;
 
-    public TelemetryHub(SettingsStore settings, SchemaCache schemas, BuildChangeTracker changes, ILogger<TelemetryHub> log)
+    public TelemetryHub(SettingsStore settings, SchemaCache schemas, BuildChangeTracker changes, ScTelemetrie.Core.Install.AppPaths paths, ILogger<TelemetryHub> log)
     {
         _settings = settings;
         _schemas = schemas;
         _changes = changes;
         _log = log;
-        _recordingsDir = Path.Combine(AppContext.BaseDirectory, "recordings");
+        _recordingsDir = paths.RecordingsDir;
         Channels = ChannelScanner.Scan(settings.Current.ScRoot);
         settings.Changed += _ => { Rescan(); Restart(); };
     }

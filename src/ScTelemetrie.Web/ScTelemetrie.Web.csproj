@@ -1,10 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
-  <!-- Setup: program files (wwwroot …) as a ZIP inside the exe, see scripts/build.sh -->
-  <ItemGroup Condition="'$(SetupPayload)' != ''">
-    <EmbeddedResource Include="$(SetupPayload)" LogicalName="Starmetry.Payload.zip" />
-  </ItemGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\ScTelemetrie.Core\ScTelemetrie.Core.csproj" />
   </ItemGroup>
@@ -22,7 +17,7 @@
     <!-- The app is called Starmetry (exe, icon); the namespaces stay ScTelemetrie.Web -->
     <AssemblyName>Starmetry</AssemblyName>
     <!-- No WinExe: with it, publish leaves out the Blazor files under wwwroot/_framework (verified).
-         The app still runs without a window: the background start uses CreateNoWindow (Setup/WindowsSetup.cs). -->
+         The app still runs without a window: the background start uses CreateNoWindow (Setup/Launcher.cs). -->
     <RootNamespace>ScTelemetrie.Web</RootNamespace>
     <Product>Starmetry</Product>
     <Company>TirolaBua</Company>

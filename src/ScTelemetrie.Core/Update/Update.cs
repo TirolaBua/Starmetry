@@ -1,20 +1,20 @@
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace ScTelemetrie.Core.Update;
 
 /// <summary>A release from the GitHub API (releases/latest), only what the update needs.</summary>
-public sealed record ReleaseInfo(Version Version, string Tag, string Notes, string? ZipUrl, string? SigUrl, string? PageUrl, bool Prerelease, bool Draft)
+public sealed record ReleaseInfo(Version Version, string Tag, string Notes, string? SetupUrl, string? SigUrl, string? PageUrl, bool Prerelease, bool Draft)
 {
     public const string Repo = "TirolaBua/Starmetry";
     public const string LatestUrl = "https://api.github.com/repos/" + Repo + "/releases/latest";
 
-    public static string ZipName(Version v) => $"Starmetry-{Format(v)}-win-x64.zip";
-    public static string SigName(Version v) => ZipName(v) + ".sig";
+    /// <summary>Since 0.22 the update is the Inno setup itself (installer\Starmetry.iss).</summary>
+    public static string SetupName(Version v) => $"Starmetry-Setup-{Format(v)}.exe";
+    public static string SigName(Version v) => SetupName(v) + ".sig";
 
-    /// <summary>true if the release is suitable as an update: final, not a pre-release, ZIP and signature present.</summary>
-    public bool Installable => !Draft && !Prerelease && ZipUrl is not null && SigUrl is not null;
+    /// <summary>true if the release is suitable as an update: final, not a pre-release, setup and signature present.</summary>
+    public bool Installable => !Draft && !Prerelease && SetupUrl is not null && SigUrl is not null;
 
     /// <summary>Reads the answer from /releases/latest; null for unusable JSON or tag.</summary>
     public static ReleaseInfo? Parse(string json)
@@ -25,7 +25,7 @@ public sealed record ReleaseInfo(Version Version, string Tag, string Notes, stri
             var r = doc.RootElement;
             var tag = Str(r, "tag_name");
             if (tag is null || ParseVersion(tag) is not { } v) return null;
-            string? zip = null, sig = null;
+            string? setup = null, sig = null;
             if (r.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
                 foreach (var a in assets.EnumerateArray())
@@ -33,11 +33,11 @@ public sealed record ReleaseInfo(Version Version, string Tag, string Notes, stri
                     var name = Str(a, "name");
                     var url = Str(a, "browser_download_url");
                     if (name is null || url is null) continue;
-                    if (name.Equals(ZipName(v), StringComparison.OrdinalIgnoreCase)) zip = url;
+                    if (name.Equals(SetupName(v), StringComparison.OrdinalIgnoreCase)) setup = url;
                     else if (name.Equals(SigName(v), StringComparison.OrdinalIgnoreCase)) sig = url;
                 }
             }
-            return new ReleaseInfo(v, tag, Str(r, "body") ?? "", zip, sig, Str(r, "html_url"),
+            return new ReleaseInfo(v, tag, Str(r, "body") ?? "", setup, sig, Str(r, "html_url"),
                 Bool(r, "prerelease"), Bool(r, "draft"));
         }
         catch (JsonException)
@@ -71,7 +71,7 @@ public sealed record ReleaseInfo(Version Version, string Tag, string Notes, stri
 }
 
 /// <summary>
-/// Signature of the update packages – ECDSA P-256 with SHA-256 over the whole ZIP.
+/// Signature of the update packages – ECDSA P-256 with SHA-256 over the whole file (since 0.22: the setup exe).
 /// The .sig file contains the signature (IEEE P1363, 64 bytes) as Base64 text.
 /// Only the maintainer has the private key; the public key is built into the exe (<see cref="UpdatePublicKey"/>).
 /// </summary>
@@ -120,35 +120,24 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEdRERN6Reu4JXnNwk5xcgf5I7siCy
 """;
 }
 
-/// <summary>Unpacks an update ZIP only inside the target folder (no "..", no absolute paths).</summary>
-public static class SafeZip
+/// <summary>
+/// How Starmetry runs a downloaded setup for an update (Inno Setup command line, jrsoftware.org "Setup Command Line Parameters").
+/// /SILENT shows only the progress window, no questions – the update is visible on the PC (Alu, 04.12.2026).
+/// To make it fully interactive later, change <see cref="Mode"/> to "".
+/// </summary>
+public static class UpdateInstall
 {
-    public static int ExtractTo(Stream zip, string targetDir)
-    {
-        var root = Path.GetFullPath(targetDir);
-        var rootWithSep = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-        using var archive = new ZipArchive(zip, ZipArchiveMode.Read, leaveOpen: true);
-        // check everything first, then write – one bad entry aborts everything
-        var entries = new List<(ZipArchiveEntry Entry, string Target)>();
-        foreach (var e in archive.Entries)
+    public const string Mode = "/SILENT";
+
+    /// <summary>/SUPPRESSMSGBOXES only works together with /SILENT or /VERYSILENT.</summary>
+    public static string Arguments(string logFile) =>
+        string.Join(' ', new[]
         {
-            if (string.IsNullOrEmpty(e.Name)) continue; // folder
-            var rel = e.FullName.Replace('\\', '/');
-            if (rel.StartsWith('/') || rel.Contains(':') || rel.Split('/').Any(p => p == ".."))
-                throw new InvalidDataException($"Unsafe path in update package: {e.FullName}");
-            var target = Path.GetFullPath(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)));
-            if (!target.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Unsafe path in update package: {e.FullName}");
-            entries.Add((e, target));
-        }
-        if (entries.Count == 0) throw new InvalidDataException("Update package is empty.");
-        foreach (var (e, target) in entries)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            e.ExtractToFile(target, overwrite: true);
-        }
-        return entries.Count;
-    }
+            Mode,
+            Mode.Length > 0 ? "/SUPPRESSMSGBOXES" : "",
+            "/NORESTART",
+            $"/LOG=\"{logFile}\"",
+        }.Where(a => a.Length > 0));
 }
 
 /// <summary>What a start of the web app should do if an instance is already running (it runs only once).</summary>

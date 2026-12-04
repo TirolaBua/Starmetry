@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net;
 using System.Text.Json;
+using ScTelemetrie.Core.Install;
 using ScTelemetrie.Core.Settings;
 using ScTelemetrie.Core.Update;
 
@@ -12,10 +14,12 @@ public enum UpdateStage { Idle, Checking, Downloading, Verifying, Installing, Re
 /// Auto-update via GitHub Releases.
 ///   - query releases/latest at start (after 30 s) and once an hour (unauthenticated: 60/h per public IP)
 ///   - newer version → <see cref="Available"/> → badge in the header
-///   - <see cref="InstallAsync"/>: download ZIP + .sig, verify the signature, unpack to update\, write ready.json →
-///     <see cref="SelfUpdater"/> does the rest (swap, restart, guard).
+///   - <see cref="InstallAsync"/>: download Starmetry-Setup-&lt;v&gt;.exe + .sig to the data folder (download\), verify the signature,
+///     start the setup (<see cref="UpdateInstall.Arguments"/>, /SILENT) and exit. The setup replaces the program files
+///     and starts the new version; the page reconnects. No automatic rollback (Alu, 04.12.2026).
+/// Not in an MSIX package (Store) and not outside Windows.
 /// </summary>
-public sealed class UpdateService(SettingsStore store, ILogger<UpdateService> log) : BackgroundService
+public sealed class UpdateService(SettingsStore store, AppPaths paths, TelemetryHub hub, IHostApplicationLifetime life, ILogger<UpdateService> log) : BackgroundService
 {
     private static readonly TimeSpan FirstCheck =
         Environment.GetEnvironmentVariable("STARMETRY_UPDATE_URL") is { Length: > 0 } ? TimeSpan.FromSeconds(3) : TimeSpan.FromSeconds(30);
@@ -23,21 +27,23 @@ public sealed class UpdateService(SettingsStore store, ILogger<UpdateService> lo
     private const long MaxPackageBytes = 300L * 1024 * 1024;
 
     private static readonly HttpClient Http = CreateClient();
-    private readonly string _installDir = AppContext.BaseDirectory;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _wake = new(0, 1);
     private string? _etag;
     private ReleaseInfo? _latest;
 
-    public static Version Running => ReleaseInfo.ParseVersion(SelfUpdater.Version) ?? new Version(0, 0, 0);
+    public static Version Running => ReleaseInfo.ParseVersion(AppInfo.Version) ?? new Version(0, 0, 0);
+
+    /// <summary>Own updates only for the installed Windows app (the Store updates packages itself).</summary>
+    public static bool Supported => OperatingSystem.IsWindows() && !Setup.Packaging.IsPackaged;
 
     /// <summary>Newer installable version – otherwise null.</summary>
     public ReleaseInfo? Available { get; private set; }
     public UpdateStage Stage { get; private set; }
     public string? StatusText { get; private set; }
     public DateTime? LastCheckUtc { get; private set; }
-    /// <summary>Version that was rolled back by the guard during the last update – no longer offered.</summary>
-    public string? RolledBackVersion { get; private set; }
+    /// <summary>Version before the last update, if this start is the first one after an update (from status.json).</summary>
+    public string? UpdatedFrom { get; private set; }
 
     public bool Busy => Stage is UpdateStage.Checking or UpdateStage.Downloading or UpdateStage.Verifying
         or UpdateStage.Installing or UpdateStage.Restarting;
@@ -85,7 +91,13 @@ public sealed class UpdateService(SettingsStore store, ILogger<UpdateService> lo
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        ReadLastResult();
+        UpdatedFrom = AppStatus.PreviousVersion;
+        CleanDownloads();
+        if (!Supported && Environment.GetEnvironmentVariable("STARMETRY_UPDATE_URL") is not { Length: > 0 })
+        {
+            StatusText = Setup.Packaging.IsPackaged ? "Updates come from the Microsoft Store." : "Updates are only available on Windows.";
+            return;
+        }
         try { await _wake.WaitAsync(FirstCheck, stoppingToken); }
         catch (OperationCanceledException) { return; }
         while (!stoppingToken.IsCancellationRequested)
@@ -139,17 +151,12 @@ public sealed class UpdateService(SettingsStore store, ILogger<UpdateService> lo
                 _etag = res.Headers.ETag?.Tag;
             }
 
-            Available = _latest is { Installable: true } r
-                        && ReleaseInfo.IsNewer(r.Version, Running)
-                        && !string.Equals(ReleaseInfo.Format(r.Version), RolledBackVersion, StringComparison.Ordinal)
-                ? r : null;
+            Available = _latest is { Installable: true } r && ReleaseInfo.IsNewer(r.Version, Running) ? r : null;
             if (Available is not null)
                 log.LogInformation("Update available: {Version}", ReleaseInfo.Format(Available.Version));
             Set(UpdateStage.Idle, Available is not null ? null
                 : _latest is null ? "No release published yet."
-                : RolledBackVersion is not null && _latest.Version.ToString(3) == RolledBackVersion
-                    ? $"Version {RolledBackVersion} failed to start and was rolled back."
-                    : "Starmetry is up to date.");
+                : "Starmetry is up to date.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception e)
@@ -163,41 +170,75 @@ public sealed class UpdateService(SettingsStore store, ILogger<UpdateService> lo
         }
     }
 
-    /// <summary>Downloads and verifies the offered version and hands it to the SelfUpdater. Error → <see cref="UpdateStage.Failed"/>.</summary>
+    /// <summary>Downloads and verifies the offered setup, starts it and exits. Error → <see cref="UpdateStage.Failed"/>.</summary>
     public async Task InstallAsync()
     {
         var r = Available;
         if (r is null || !await _gate.WaitAsync(0)) return;
+        string? setupFile = null;
         try
         {
+            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Updates are only available on Windows.");
             var v = ReleaseInfo.Format(r.Version);
             log.LogWarning("Installing update {Version}", v);
             Set(UpdateStage.Downloading, null);
-            var zip = await DownloadAsync(r.ZipUrl!);
+            var setup = await DownloadAsync(r.SetupUrl!);
             var sig = await Http.GetStringAsync(r.SigUrl!);
 
             Set(UpdateStage.Verifying, null);
-            if (!ReleaseSigning.Verify(zip, sig, UpdatePublicKey.Pem))
+            if (!ReleaseSigning.Verify(setup, sig, UpdatePublicKey.Pem))
                 throw new InvalidOperationException("Signature check failed – the update was not installed.");
 
             Set(UpdateStage.Installing, null);
-            var updateDir = Path.Combine(_installDir, "update");
-            if (Directory.Exists(updateDir)) Directory.Delete(updateDir, recursive: true);
-            using (var ms = new MemoryStream(zip)) SafeZip.ExtractTo(ms, updateDir);
-            // last: the signal for the SelfUpdater
-            await File.WriteAllTextAsync(Path.Combine(updateDir, "ready.json"),
-                JsonSerializer.Serialize(new { version = v, source = "github" }));
+            Directory.CreateDirectory(paths.DownloadDir);
+            Directory.CreateDirectory(paths.LogsDir);
+            setupFile = Path.Combine(paths.DownloadDir, ReleaseInfo.SetupName(r.Version));
+            await File.WriteAllBytesAsync(setupFile, setup);
+            // check the file on disk once more (it is what gets started)
+            if (!ReleaseSigning.Verify(await File.ReadAllBytesAsync(setupFile), sig, UpdatePublicKey.Pem))
+                throw new InvalidOperationException("Signature check failed – the update was not installed.");
+
+            hub.StopRecording();
+            var logFile = Path.Combine(paths.LogsDir, $"setup-{v}.log");
+            Process.Start(new ProcessStartInfo(setupFile, UpdateInstall.Arguments(logFile))
+            {
+                UseShellExecute = false,
+                WorkingDirectory = paths.DownloadDir,
+            });
             Set(UpdateStage.Restarting, null);
+            log.LogWarning("Started the setup for {Version} – exiting so it can replace the files.", v);
+            // exit cleanly; the setup waits for it (installer\Starmetry.iss, PrepareToInstall) and starts the new version
+            _ = Task.Delay(TimeSpan.FromSeconds(1)).ContinueWith(_ => life.StopApplication());
         }
         catch (Exception e)
         {
             log.LogError(e, "Update failed");
+            if (setupFile is not null) TryDelete(setupFile);
             Set(UpdateStage.Failed, "Update failed: " + e.Message);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>Removes setups of earlier updates from download\.</summary>
+    private void CleanDownloads()
+    {
+        try
+        {
+            if (!Directory.Exists(paths.DownloadDir)) return;
+            foreach (var f in Directory.EnumerateFiles(paths.DownloadDir)) TryDelete(f);
+        }
+        catch (Exception e)
+        {
+            log.LogDebug(e, "Cleaning download\\");
+        }
+    }
+
+    private static void TryDelete(string file)
+    {
+        try { File.Delete(file); } catch (Exception) { /* still in use – next start */ }
     }
 
     private static async Task<byte[]> DownloadAsync(string url)
@@ -217,28 +258,6 @@ public sealed class UpdateService(SettingsStore store, ILogger<UpdateService> lo
         return ms.ToArray();
     }
 
-    /// <summary>update-result.json from the last update: remember a rolled-back version.</summary>
-    private void ReadLastResult()
-    {
-        try
-        {
-            var path = Path.Combine(_installDir, "update-result.json");
-            if (!File.Exists(path)) return;
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
-            var root = doc.RootElement;
-            if (root.TryGetProperty("status", out var st) && st.GetString() == "rolled-back"
-                && root.TryGetProperty("version", out var v))
-            {
-                RolledBackVersion = v.GetString();
-                StatusText = $"Version {RolledBackVersion} failed to start and was rolled back.";
-            }
-        }
-        catch (Exception e)
-        {
-            log.LogDebug(e, "update-result.json");
-        }
-    }
-
     private void Set(UpdateStage stage, string? text)
     {
         Stage = stage;
@@ -249,253 +268,62 @@ public sealed class UpdateService(SettingsStore store, ILogger<UpdateService> lo
     private static HttpClient CreateClient()
     {
         var c = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true }) { Timeout = TimeSpan.FromMinutes(5) };
-        c.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Starmetry", SelfUpdater.Version));
+        c.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Starmetry", AppInfo.Version));
         c.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return c;
     }
 }
 
+/// <summary>Version of the running app.</summary>
+public static class AppInfo
+{
+    public static string Version { get; } =
+        typeof(AppInfo).Assembly.GetName().Version?.ToString(3) ?? "?";
+}
+
 /// <summary>
-/// Applies an update that is waiting in the install folder.
-///
-/// Steps:
-///   1. New files arrive in &lt;install folder&gt;\update\ (same sub-folder structure; UpdateService puts them there).
-///   2. update\ready.json is written last, as the "done" signal.
-///   3. This service notices it, stops a running recording and swaps the files:
-///      every replaced file is renamed to *.old (a running exe can be renamed on Windows,
-///      but not overwritten), then the new file is moved into its place.
-///   4. The result goes to update-result.json. The update guard (a copy of the old exe) is started,
-///      then the new version, and this process exits.
-///   5. On the next start without a running guard: *.old becomes *.bak (one version to fall back to),
-///      status.json shows the running version.
+/// status.json in the data folder: running version, start time, exe. If the version written by the previous start
+/// differs, this start is the first one after an update ("updated from x to y", shown in Settings).
 /// </summary>
-public sealed class SelfUpdater(TelemetryHub hub, ILogger<SelfUpdater> log) : BackgroundService
+public static class AppStatus
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    private readonly string _installDir = AppContext.BaseDirectory;
-    private string UpdateDir => Path.Combine(_installDir, "update");
-    private string ReadyFile => Path.Combine(UpdateDir, "ready.json");
+    /// <summary>Version before this start if it differs from the running one; otherwise null.</summary>
+    public static string? PreviousVersion { get; private set; }
 
-    public static string Version =>
-        typeof(SelfUpdater).Assembly.GetName().Version?.ToString(3) ?? "?";
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public static void Write(AppPaths paths, ILogger log)
     {
-        // while the guard checks the new version, the *.old files stay for a rollback
-        if (!UpdateGuardPending()) RotateOldFiles();
-        WriteJson("status.json", new
-        {
-            version = Version,
-            startedUtc = DateTime.UtcNow,
-            pid = Environment.ProcessId,
-            exe = Environment.ProcessPath,
-        });
-
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
         try
         {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
+            if (File.Exists(paths.StatusFile))
             {
-                if (!File.Exists(ReadyFile)) continue;
-                // wait a moment in case files are still being written
-                await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
-                if (ApplyUpdate())
+                using var doc = JsonDocument.Parse(File.ReadAllText(paths.StatusFile));
+                if (doc.RootElement.TryGetProperty("version", out var v) && v.GetString() is { } prev && prev != AppInfo.Version)
                 {
-                    await Task.Delay(500, CancellationToken.None);
-                    // The app restarts itself; the new instance waits until the port is free.
-                    // Before that, start the guard (a copy of the old exe) – if the new version does not start,
-                    // it moves the *.old files back.
-                    StartGuard(_appliedVersion);
-                    log.LogWarning("Update applied – starting the new version.");
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(InstalledExe,
-                        $"{Setup.SetupCommand.Server} {Setup.SetupCommand.AfterUpdate}")
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        WorkingDirectory = _installDir,
-                    });
-                    Environment.Exit(0);
+                    PreviousVersion = prev;
+                    log.LogWarning("Updated from {Previous} to {Version}", prev, AppInfo.Version);
                 }
             }
         }
-        catch (OperationCanceledException) { }
-    }
-
-    private bool ApplyUpdate()
-    {
-        string newVersion = "?";
-        var applied = new List<string>();
+        catch (Exception e)
+        {
+            log.LogDebug(e, "status.json");
+        }
         try
         {
-            try
+            File.WriteAllText(paths.StatusFile, JsonSerializer.Serialize(new
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(ReadyFile));
-                if (doc.RootElement.TryGetProperty("version", out var v)) newVersion = v.GetString() ?? "?";
-            }
-            catch (JsonException) { }
-
-            log.LogWarning("Found update to version {Version}", newVersion);
-            hub.StopRecording();
-
-            var running = Environment.ProcessPath is { } p ? Path.GetFullPath(p) : null;
-            var files = Directory.EnumerateFiles(UpdateDir, "*", SearchOption.AllDirectories)
-                .Where(f => !string.Equals(Path.GetFullPath(f), Path.GetFullPath(ReadyFile), StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (files.Count == 0) throw new InvalidOperationException("update\\ contains no files.");
-
-            foreach (var src in files)
-            {
-                var rel = Path.GetRelativePath(UpdateDir, src);
-                var target = Path.Combine(_installDir, rel);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-
-                // Every replaced file stays as *.old (for a rollback), not only the running exe.
-                // A running exe can be renamed, but not overwritten.
-                if (File.Exists(target))
-                {
-                    var old = target + ".old";
-                    if (File.Exists(old)) File.Delete(old);
-                    try
-                    {
-                        File.Move(target, old);
-                    }
-                    catch (IOException)
-                    {
-                        // renaming blocked (file open) → copy and overwrite
-                        File.Copy(target, old, overwrite: true);
-                    }
-                }
-                File.Copy(src, target, overwrite: true);
-                File.Delete(src);
-                applied.Add(rel);
-            }
-
-            File.Delete(ReadyFile);
-            CleanEmptyDirs(UpdateDir);
-            _appliedVersion = newVersion;
-            WriteJson("update-result.json", new
-            {
-                status = "ok",
-                version = newVersion,
-                previousVersion = Version,
-                appliedUtc = DateTime.UtcNow,
-                files = applied,
-            });
-            return true;
+                version = AppInfo.Version,
+                previousVersion = PreviousVersion,
+                startedUtc = DateTime.UtcNow,
+                pid = Environment.ProcessId,
+                exe = Environment.ProcessPath,
+            }, Json));
         }
-        catch (Exception ex)
+        catch (Exception e)
         {
-            log.LogError(ex, "Update failed");
-            // move the update folder aside so it is not retried in a loop
-            try
-            {
-                Directory.Move(UpdateDir, Path.Combine(_installDir, $"update-failed-{DateTime.Now:yyyyMMdd-HHmmss}"));
-            }
-            catch (Exception) { }
-            WriteJson("update-result.json", new
-            {
-                status = "error",
-                version = newVersion,
-                runningVersion = Version,
-                failedUtc = DateTime.UtcNow,
-                error = ex.Message,
-                appliedBeforeError = applied,
-            });
-            return false;
-        }
-    }
-
-    private string _appliedVersion = "?";
-
-    private string InstalledExe => Path.Combine(_installDir, Path.GetFileName(Environment.ProcessPath ?? "Starmetry.exe"));
-    private string PendingFile => Path.Combine(_installDir, Setup.UpdateGuard.PendingFileName);
-
-    /// <summary>The guard is still running (update-pending.json, younger than 10 min).</summary>
-    private bool UpdateGuardPending()
-    {
-        try
-        {
-            if (!File.Exists(PendingFile)) return false;
-            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(PendingFile) < TimeSpan.FromMinutes(10)) return true;
-            File.Delete(PendingFile); // the guard never finished – clean up
-        }
-        catch (Exception ex)
-        {
-            log.LogDebug(ex, "update-pending.json");
-        }
-        return false;
-    }
-
-    /// <summary>Copies the old exe (*.old) to update-guard\ and starts it there as the guard.</summary>
-    private void StartGuard(string newVersion)
-    {
-        try
-        {
-            var oldExe = InstalledExe + ".old";
-            if (!OperatingSystem.IsWindows() || !File.Exists(oldExe)) return;
-            var guardDir = Path.Combine(_installDir, Setup.UpdateGuard.FolderName);
-            Directory.CreateDirectory(guardDir);
-            var guardExe = Path.Combine(guardDir, Path.GetFileName(InstalledExe));
-            File.Copy(oldExe, guardExe, overwrite: true);
-            File.WriteAllText(PendingFile, JsonSerializer.Serialize(new { version = newVersion, previousVersion = Version, startedUtc = DateTime.UtcNow }, Json));
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(guardExe,
-                $"{Setup.UpdateGuard.Arg} {newVersion} \"{_installDir.TrimEnd('\\')}\"")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = guardDir,
-            });
-            log.LogWarning("Started the guard for version {Version}.", newVersion);
-        }
-        catch (Exception ex)
-        {
-            // without a guard the update still goes ahead
-            log.LogError(ex, "Could not start the guard");
-        }
-    }
-
-    /// <summary>*.old from the last update → *.bak (fallback version); older *.bak files are replaced.</summary>
-    private void RotateOldFiles()
-    {
-        try
-        {
-            foreach (var old in Directory.EnumerateFiles(_installDir, "*.old", SearchOption.AllDirectories))
-            {
-                var bak = old[..^4] + ".bak";
-                try
-                {
-                    if (File.Exists(bak)) File.Delete(bak);
-                    File.Move(old, bak);
-                }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
-        }
-        catch (Exception ex)
-        {
-            log.LogDebug(ex, "Cleaning up after the update");
-        }
-    }
-
-    private static void CleanEmptyDirs(string dir)
-    {
-        foreach (var sub in Directory.EnumerateDirectories(dir))
-        {
-            CleanEmptyDirs(sub);
-            if (!Directory.EnumerateFileSystemEntries(sub).Any()) Directory.Delete(sub);
-        }
-    }
-
-    private void WriteJson(string fileName, object content)
-    {
-        try
-        {
-            File.WriteAllText(Path.Combine(_installDir, fileName), JsonSerializer.Serialize(content, Json));
-        }
-        catch (Exception ex)
-        {
-            log.LogDebug(ex, "Could not write {File}", fileName);
+            log.LogDebug(e, "Could not write status.json");
         }
     }
 }

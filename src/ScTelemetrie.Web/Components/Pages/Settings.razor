@@ -10,13 +10,17 @@
 @* Version number at the very top.
    The awake button to the right of it; app.js sets its content *@
 <div class="settings-top">
-    <p class="version-line">Starmetry <strong>@SelfUpdater.Version</strong></p>
+    <p class="version-line">Starmetry <strong>@AppInfo.Version</strong></p>
     <button type="button" class="btn small wake" data-wake>☾</button>
 </div>
 
 @* Updates on all devices, the rest only on the gaming PC *@
 <section class="group form">
     <h2>Updates</h2>
+    @if (Updates.UpdatedFrom is { } from)
+    {
+        <p class="ok">Updated from @from to @AppInfo.Version.</p>
+    }
     <p class="@UpdateClass">@UpdateLine</p>
     <div class="row">
         @* At most every 2 minutes, remaining time in the button *@

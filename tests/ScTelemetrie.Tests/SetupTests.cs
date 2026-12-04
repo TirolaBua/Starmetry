@@ -229,7 +229,6 @@ public class InstallPlanTests
         Assert.Equal(0, InstallPlan.ReadPort(InstallPlan.NewSettings(5090), "HttpsPort", 99));
         Assert.Equal(5092, InstallPlan.PickPort(5090, p => p >= 5092));
         Assert.Equal(5090, InstallPlan.PickPort(5090, _ => false)); // nothing free → default
-        Assert.Equal(7000, InstallPlan.ReadPort(InstallPlan.WithHttpPort("""{"HttpsPort":5443}""", 7000), "HttpPort", 0));
         Assert.Equal(42, InstallPlan.ReadPort("broken", "HttpPort", 42));
     }
 
@@ -245,20 +244,74 @@ public class InstallPlanTests
     }
 
     [Fact]
-    public void PerUserFolder()
+    public void ProgramAndDataFolders()
     {
         Assert.Equal(Path.Combine("L", "Programs", "Starmetry"), InstallPlan.InstallDirUnder("L"));
-        Assert.StartsWith(@"Software\", InstallPlan.UninstallKey); // HKCU, not HKLM
+        Assert.Equal(Path.Combine("L", "Starmetry"), AppPaths.DataDirUnder("L"));
     }
 
     [Fact]
-    public void UninstallEntry()
+    public void DataFolderChoice()
     {
-        var v = InstallPlan.UninstallValues("0.18.1", @"C:\Users\someone\AppData\Local\Programs\Starmetry", 80L * 1024 * 1024);
-        Assert.Equal("Starmetry", v["DisplayName"]);
-        Assert.Equal("0.18.1", v["DisplayVersion"]);
-        Assert.EndsWith("Starmetry.exe\" --uninstall", (string)v["UninstallString"]);
-        Assert.Equal(80 * 1024, v["EstimatedSize"]);
+        // installed on Windows → %LOCALAPPDATA%\Starmetry, not next to the exe
+        Assert.Equal(Path.Combine("L", "Starmetry"), AppPaths.Resolve("exe", true, false, null, "L").DataDir);
+        // Linux smoke test and Development → folder of the exe, as before
+        Assert.Equal("exe", AppPaths.Resolve("exe", false, false, null, "L").DataDir);
+        Assert.Equal("exe", AppPaths.Resolve("exe", true, true, null, "L").DataDir);
+        // STARMETRY_DATA_DIR wins
+        Assert.Equal("x", AppPaths.Resolve("exe", true, false, "x", "L").DataDir);
+        var p = new AppPaths("D");
+        Assert.Equal(Path.Combine("D", "settings.json"), p.SettingsFile);
+        Assert.Equal(Path.Combine("D", "recordings"), p.RecordingsDir);
+        Assert.Equal(Path.Combine("D", "download"), p.DownloadDir);
+        Assert.Equal("D", p.CertDir);
+    }
+
+    private static string TempDir() => Path.Combine(Path.GetTempPath(), "sct-data-" + Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void LegacyDataIsCopiedOnce()
+    {
+        var legacy = TempDir();
+        var data = TempDir();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(legacy, "recordings", "20261123-184924-PTU"));
+            Directory.CreateDirectory(Path.Combine(legacy, "wwwroot"));
+            File.WriteAllText(Path.Combine(legacy, "settings.json"), """{"HttpPort":5091}""");
+            File.WriteAllText(Path.Combine(legacy, "https.pfx"), "pfx");
+            File.WriteAllText(Path.Combine(legacy, "recordings", "20261123-184924-PTU", "frames.bin"), "f");
+            File.WriteAllText(Path.Combine(legacy, "wwwroot", "app.css"), "css");
+            File.WriteAllText(Path.Combine(legacy, "Starmetry.exe"), "exe");
+
+            var copied = LegacyData.CopyIfNeeded(legacy, data);
+            Assert.Contains("settings.json", copied);
+            Assert.Contains("https.pfx", copied);
+            Assert.Equal("""{"HttpPort":5091}""", File.ReadAllText(Path.Combine(data, "settings.json")));
+            Assert.True(File.Exists(Path.Combine(data, "recordings", "20261123-184924-PTU", "frames.bin")));
+            Assert.False(File.Exists(Path.Combine(data, "Starmetry.exe")));     // program files stay
+            Assert.False(Directory.Exists(Path.Combine(data, "wwwroot")));
+            Assert.True(File.Exists(Path.Combine(legacy, "settings.json")));    // copied, not moved
+
+            // second start: settings.json exists → nothing happens
+            File.WriteAllText(Path.Combine(legacy, "settings.json"), """{"HttpPort":1}""");
+            Assert.Empty(LegacyData.CopyIfNeeded(legacy, data));
+            Assert.Equal("""{"HttpPort":5091}""", File.ReadAllText(Path.Combine(data, "settings.json")));
+        }
+        finally
+        {
+            if (Directory.Exists(legacy)) Directory.Delete(legacy, true);
+            if (Directory.Exists(data)) Directory.Delete(data, true);
+        }
+    }
+
+    [Fact]
+    public void NoLegacyDataNothingToCopy()
+    {
+        var legacy = TempDir();
+        var data = TempDir();
+        Assert.Empty(LegacyData.CopyIfNeeded(legacy, data));
+        Assert.False(Directory.Exists(data));
     }
 }
 
@@ -307,6 +360,7 @@ public class UpdateTests
           "body": "What's new\n- something",
           "assets": [
             { "name": "Starmetry-Setup-0.19.1.exe", "browser_download_url": "https://example/setup.exe" },
+            { "name": "Starmetry-Setup-0.19.1.exe.sig", "browser_download_url": "https://example/setup.exe.sig" },
             { "name": "Starmetry-0.19.1-win-x64.zip", "browser_download_url": "https://example/a.zip" },
             { "name": "Starmetry-0.19.1-win-x64.zip.sig", "browser_download_url": "https://example/a.zip.sig" }
           ]
@@ -318,8 +372,8 @@ public class UpdateTests
     {
         var r = ReleaseInfo.Parse(ReleaseJson)!;
         Assert.Equal(new Version(0, 19, 1), r.Version);
-        Assert.Equal("https://example/a.zip", r.ZipUrl);
-        Assert.Equal("https://example/a.zip.sig", r.SigUrl);
+        Assert.Equal("https://example/setup.exe", r.SetupUrl);
+        Assert.Equal("https://example/setup.exe.sig", r.SigUrl);
         Assert.StartsWith("What's new", r.Notes);
         Assert.True(r.Installable);
     }
@@ -328,7 +382,9 @@ public class UpdateTests
     public void PrereleaseOrMissingSignatureIsNotInstallable()
     {
         Assert.False(ReleaseInfo.Parse(ReleaseJson.Replace("\"prerelease\": false", "\"prerelease\": true"))!.Installable);
-        Assert.False(ReleaseInfo.Parse(ReleaseJson.Replace("win-x64.zip.sig\"", "win-x64.zip.asc\""))!.Installable);
+        Assert.False(ReleaseInfo.Parse(ReleaseJson.Replace("Setup-0.19.1.exe.sig\"", "Setup-0.19.1.exe.asc\""))!.Installable);
+        // a release of 0.21 and older (only the ZIP for the old self-update) is not offered
+        Assert.False(ReleaseInfo.Parse(ReleaseJson.Replace("Starmetry-Setup-0.19.1.exe\"", "other.exe\""))!.Installable);
         Assert.Null(ReleaseInfo.Parse("{\"tag_name\": \"nightly\"}"));
         Assert.Null(ReleaseInfo.Parse("not json"));
     }
@@ -342,53 +398,15 @@ public class UpdateTests
     public void VersionComparison(string candidate, string running, bool newer) =>
         Assert.Equal(newer, ReleaseInfo.IsNewer(ReleaseInfo.ParseVersion(candidate)!, ReleaseInfo.ParseVersion(running)!));
 
-    private static MemoryStream Zip(params string[] names)
-    {
-        var ms = new MemoryStream();
-        using (var z = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
-            foreach (var n in names)
-            {
-                using var w = new StreamWriter(z.CreateEntry(n).Open());
-                w.Write(n);
-            }
-        ms.Position = 0;
-        return ms;
-    }
-
     [Fact]
-    public void ZipExtractsInsideTarget()
+    public void SetupRunsVisibleWithoutQuestions()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "sct-zip-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            using var zip = Zip("Starmetry.exe", "wwwroot/app.css", "wwwroot/_framework/blazor.web.js");
-            Assert.Equal(3, SafeZip.ExtractTo(zip, dir));
-            Assert.True(File.Exists(Path.Combine(dir, "wwwroot", "_framework", "blazor.web.js")));
-        }
-        finally
-        {
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-        }
-    }
-
-    [Theory]
-    [InlineData("../evil.exe")]
-    [InlineData("wwwroot/../../evil.exe")]
-    [InlineData("/etc/evil")]
-    [InlineData("C:/Windows/evil.exe")]
-    public void ZipRejectsUnsafePathsAndWritesNothing(string bad)
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "sct-zip-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            using var zip = Zip("Starmetry.exe", bad);
-            Assert.Throws<InvalidDataException>(() => SafeZip.ExtractTo(zip, dir));
-            Assert.False(File.Exists(Path.Combine(dir, "Starmetry.exe")));
-        }
-        finally
-        {
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-        }
+        var args = UpdateInstall.Arguments(@"C:\Users\x\AppData\Local\Starmetry\logs\setup-0.22.1.log");
+        Assert.Equal("/SILENT", UpdateInstall.Mode); // progress window, no questions (Alu, 04.12.2026)
+        Assert.StartsWith("/SILENT /SUPPRESSMSGBOXES /NORESTART ", args);
+        Assert.EndsWith("/LOG=\"C:\\Users\\x\\AppData\\Local\\Starmetry\\logs\\setup-0.22.1.log\"", args);
+        Assert.Equal("Starmetry-Setup-0.22.1.exe", ReleaseInfo.SetupName(new Version(0, 22, 1)));
+        Assert.Equal("Starmetry-Setup-0.22.1.exe.sig", ReleaseInfo.SigName(new Version(0, 22, 1)));
     }
 
     [Theory]
