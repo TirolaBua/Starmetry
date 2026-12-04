@@ -1,0 +1,55 @@
+@page "/contract"
+@inherits LiveComponent
+
+<PageTitle>Starmetry – Contract</PageTitle>
+
+@* Tracked contract (actor.state.tracked_contract, PTU 13273298 on) – display only *@
+@if (!Hub.CharacterConnected)
+{
+    @* The note is in the message line *@
+}
+else if (LocationAndContract.ReadContract(Hub.Snapshot, Hub.SnapshotMessages) is not { } c)
+{
+    <p class="muted">No tracked contract. Track a contract in the mobiGlas to see it here.</p>
+}
+else
+{
+    <section class="contract panel">
+        <h1>@(c.Title ?? "Untitled contract")</h1>
+        @if (c.GiverName is not null)
+        {
+            <div class="giver">@c.GiverName</div>
+        }
+        <div class="objective" title="current_objective.text">@(c.CurrentObjective ?? "—")</div>
+        @if (c.ObjectivesTotal > 0)
+        {
+            var pct = Math.Clamp(100.0 * c.ObjectivesCompleted / c.ObjectivesTotal, 0, 100);
+            <div class="progress" title="objectives_completed / objectives_total">
+                <div class="bar"><div style="width:@pct.ToString("0.#", CultureInfo.InvariantCulture)%"></div></div>
+                <span>@c.ObjectivesCompleted / @c.ObjectivesTotal</span>
+            </div>
+        }
+        <dl>
+            <dt>Ends</dt>
+            <dd>
+                @if (c.EndsAt is { } end)
+                {
+                    @end.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)
+                    <span class="muted"> · @LocationAndContract.FormatRemaining(end - DateTimeOffset.UtcNow)</span>
+                }
+                else
+                {
+                    <span class="muted">no end time</span>
+                }
+            </dd>
+            <dt>Giver</dt>
+            <dd>@(c.GiverName ?? "—")</dd>
+            <dt>Objectives</dt>
+            <dd>@c.ObjectivesCompleted of @c.ObjectivesTotal completed</dd>
+            <dt>Contract ID</dt>
+            <dd>@(c.ContractId ?? "—")</dd>
+            <dt>Revision</dt>
+            <dd>@c.Revision</dd>
+        </dl>
+    </section>
+}

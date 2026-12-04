@@ -458,7 +458,7 @@ input, textarea, select { -webkit-user-select: text; user-select: text; }
             "left power turret doors"
             "left power requests doors"
             "left power flight doors"
-            "left power . doors";
+            "left power info doors";
         row-gap: .6rem;
     }
     .ship-layout > .ship-left { grid-area: left; }
@@ -466,7 +466,7 @@ input, textarea, select { -webkit-user-select: text; user-select: text; }
     .ship-layout > .col-turret { grid-area: turret; }
     .ship-layout > .col-requests { grid-area: requests; }
     .ship-layout > .col-flight { grid-area: flight; }
-    .ship-layout > .col-free { display: none; }
+    .ship-layout > .col-info { grid-area: info; }
     .ship-layout > .door-col {
         grid-area: doors; width: 10.5rem; gap: .5rem; padding: .5rem;
         border: 1px solid var(--line); border-radius: .7rem; background: var(--panel);
@@ -625,3 +625,37 @@ main:has(.subtabs) { -webkit-user-select: text; user-select: text; -webkit-touch
 .sw.blink2a { animation: blink-green .6s ease-in-out 2; }
 .sw.blink2b { animation: blink-green-b .6s ease-in-out 2; }
 @keyframes blink-green-b { 50% { background: #1e5f35; border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok) inset; } }
+
+/* Ship, column 5: quantum travel and operator mode – display only, same size as the buttons */
+.infobox { display: flex; align-items: center; width: 8.7rem; min-height: 3.3rem; box-sizing: border-box;
+    padding: .4rem .45rem .4rem .55rem; border: 1px solid var(--line); border-radius: .6rem; }
+.infobox .power-icon { width: 2.025rem; height: 2.025rem; margin-right: .35rem; flex: none; color: var(--accent); }
+.infobox .info-text { display: flex; flex-direction: column; gap: .05rem; min-width: 0; }
+.infobox .info-text small { font-size: .72rem; line-height: 1.1; }
+.infobox .info-val { font-size: .98rem; line-height: 1.15; }
+.infobox .info-sub { font-size: .85rem; line-height: 1.15; color: var(--accent); font-variant-numeric: tabular-nums; }
+.infobox.unknown .info-val { color: var(--muted); }
+
+/* Live: location bar – hierarchy and jurisdiction, background green = armistice zone, red = not */
+.locbar { display: flex; gap: .5rem; margin-bottom: .8rem; }
+.loc-part { padding: .35rem .7rem; border-radius: .5rem; border: 1px solid var(--line); font-size: .98rem; line-height: 1.25;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.loc-hier { flex: 1 1 auto; min-width: 0; }
+.loc-jur { flex: 0 1 auto; min-width: 0; }
+.loc-part.zone-safe { background: #1e5f35; border-color: var(--ok); }
+.loc-part.zone-open { background: #6b2b2b; border-color: var(--bad); }
+
+/* Contract page */
+.contract { max-width: 46rem; display: flex; flex-direction: column; gap: .8rem; }
+.contract h1 { font-size: 1.5rem; margin: 0; }
+.contract .giver { color: var(--muted); }
+.contract .objective { font-size: 1.15rem; }
+.contract .progress { display: flex; align-items: center; gap: .7rem; }
+.contract .progress .bar { flex: 1; height: .6rem; border-radius: .3rem; background: var(--line); overflow: hidden; }
+.contract .progress .bar > div { height: 100%; background: var(--accent); }
+.contract dl { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0; }
+.contract dt { color: var(--muted); }
+.contract dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* Ship, landscape: frame of column 5 only as wide as its content */
+.ship-layout > .col-info { justify-self: start; }

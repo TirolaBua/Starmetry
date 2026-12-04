@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <!-- Version of the app; also ends up in meta.json of recordings -->
-    <Version>0.21.5</Version>
+    <Version>0.21.6</Version>
   </PropertyGroup>
 </Project>

@@ -305,6 +305,44 @@ public static class UiCatalog
     /// <summary>ATC request: no state, flashes like Docking request. [verified: action list] v_atc_request.</summary>
     public const string AtcRequestAction = "v_atc_request";
 
+    // ---- Fields from PTU 13273298 on [verified: schema ptu-13273298 … ptu-13329268] ----
+
+    /// <summary>Server frame rate. Shown on the left in the ship and on foot.</summary>
+    public const string ServerFpsPath = "game.debug.server.fps";
+
+    /// <summary>Quantum travel: state (enum QuantumTravelState) and ETA in seconds (optional).</summary>
+    public const string QuantumStatePath = "vehicle.state.quantum_travel.state";
+    public const string QuantumEtaPath = "vehicle.state.quantum_travel.eta_seconds";
+
+    /// <summary>Operator mode of the player (enum ActorOperatorMode, optional).</summary>
+    public const string OperatorModePath = "actor.state.operator_mode";
+
+    /// <summary>"QUANTUM_TRAVEL_STATE_TRAVELING" → "Traveling"; unknown/unspecified → null.</summary>
+    public static string? QuantumStateText(string? value) => EnumWords(value, "QuantumTravelState");
+
+    /// <summary>"ACTOR_OPERATOR_MODE_QUANTUM_NAVIGATION" → "Quantum nav"; unknown/unspecified → null.</summary>
+    public static string? OperatorModeText(string? value) =>
+        EnumWords(value, "ActorOperatorMode") is { } t ? (t == "Quantum navigation" ? "Quantum nav" : t) : null;
+
+    /// <summary>
+    /// ETA in whole minutes, rounded up: 61 s → "2 min", 59 s → "&lt; 1 min".
+    /// null for no value (missing, negative, FLT_MAX).
+    /// </summary>
+    public static string? FormatEtaMinutes(double? seconds)
+    {
+        if (seconds is not { } s || IsNoValue(s) || s < 0) return null;
+        if (s < 60) return "< 1 min";
+        return ((long)Math.Ceiling(s / 60 - 1e-9)).ToString(System.Globalization.CultureInfo.InvariantCulture) + " min";
+    }
+
+    /// <summary>Enum value without its prefix, as words: "FRONT_END" → "Front end".</summary>
+    private static string? EnumWords(string? value, string enumTypeName)
+    {
+        if (string.IsNullOrEmpty(value) || value.EndsWith("_UNSPECIFIED", StringComparison.Ordinal)) return null;
+        var s = ShortEnum(value, enumTypeName).Replace('_', ' ').ToLowerInvariant();
+        return s.Length == 0 ? null : char.ToUpperInvariant(s[0]) + s[1..];
+    }
+
     /// <summary>Remote turrets 1–3. [verified: action list] Which turret is active is still open (check seat_name).</summary>
     public static readonly IReadOnlyList<string> RemoteTurretActions =
         ["v_enter_remote_turret_1", "v_enter_remote_turret_2", "v_enter_remote_turret_3"];

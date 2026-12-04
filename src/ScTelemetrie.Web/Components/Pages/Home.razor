@@ -18,6 +18,17 @@
 }
 @* No QR code in Live – it is in Settings *@
 
+@if (Hub.CharacterConnected && LocationAndContract.ReadLocation(Hub.Snapshot, Hub.SnapshotMessages) is { } loc)
+{
+    @* Location across the full width; background = armistice zone (green) or not (red) *@
+    var zone = loc.ArmisticeZone == true ? "zone-safe" : "zone-open";
+    var zoneTitle = loc.ArmisticeZone == true ? "Armistice zone" : "No armistice zone";
+    <div class="locbar">
+        <span class="loc-part loc-hier @zone" title="@zoneTitle · actor.state.location.hierarchy">@(loc.Hierarchy.Count > 0 ? string.Join(" › ", loc.Hierarchy) : "—")</span>
+        <span class="loc-part loc-jur @zone" title="@zoneTitle · actor.state.location.jurisdiction">@(loc.Jurisdiction ?? "—")</span>
+    </div>
+}
+
 @if (!Hub.CharacterConnected)
 {
     @* Without a character the area stays empty; the note is in the message line *@
@@ -44,6 +55,7 @@ else if (inShip)
                     }
                 }
             </div>
+            @ServerFpsBox()
         </aside>
 
         <div class="stack power-col">
@@ -131,8 +143,30 @@ else if (inShip)
             </div>
         </div>
 
-        @* free *@
-        <div class="col-free"></div>
+        @* Column 5: quantum travel and operator mode – display only (PTU 13273298 on) *@
+        <div class="assist-col extra-col col-info">
+            <div class="assist-frame">
+                @{ var qState = QuantumState; var qEta = UiCatalog.FormatEtaMinutes(QuantumEta); }
+                <div class="infobox @(qState is null ? "unknown" : "")" title="@UiCatalog.QuantumStatePath">
+                    <PowerIcon Kind="quantum" />
+                    <span class="info-text">
+                        <small class="muted">Quantum</small>
+                        <span class="info-val">@(qState ?? "—")</span>
+                        @if (qEta is not null)
+                        {
+                            <span class="info-sub">ETA @qEta</span>
+                        }
+                    </span>
+                </div>
+                @{ var opMode = OperatorMode; }
+                <div class="infobox @(opMode is null ? "unknown" : "")" title="@UiCatalog.OperatorModePath">
+                    <span class="info-text">
+                        <small class="muted">Operator mode</small>
+                        <span class="info-val">@(opMode ?? "—")</span>
+                    </span>
+                </div>
+            </div>
+        </div>
 
         @* Far right: door buttons stacked *@
         <div class="door-col">
@@ -188,6 +222,7 @@ else
                     <span class="pbox-uec">@Uec</span>
                     <small class="muted">aUEC</small>
                 </div>
+                @ServerFpsBox()
             }
         </aside>
 
@@ -239,6 +274,28 @@ else
         return @<ToggleButton Def="t" State="st" Armed="false" Pending="IsPending(t, st)" ShowState="false"
                               Enabled="true" OnClick="a => ClickToggleAsync(t, st, a)" />;
     }
+
+    // ---- Fields from PTU 13273298 on ----
+
+    // Server FPS as a box like aUEC: whole number, "—" without a value
+    private RenderFragment ServerFpsBox() =>
+        @<div class="panel pbox" title="@UiCatalog.ServerFpsPath">
+            <span class="pbox-uec">@ServerFps</span>
+            <small class="muted">server fps</small>
+        </div>;
+
+    private string ServerFps =>
+        Hub.Snapshot.TryGetValue(UiCatalog.ServerFpsPath, out var v) && Convert.ToDouble(v, CultureInfo.InvariantCulture) is var n
+        && !UiCatalog.IsNoValue(n) ? n.ToString("0", CultureInfo.InvariantCulture) : "—";
+
+    private string? QuantumState =>
+        Hub.Snapshot.TryGetValue(UiCatalog.QuantumStatePath, out var v) ? UiCatalog.QuantumStateText(v.ToString()) : null;
+
+    private double? QuantumEta =>
+        Hub.Snapshot.TryGetValue(UiCatalog.QuantumEtaPath, out var v) ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : null;
+
+    private string? OperatorMode =>
+        Hub.Snapshot.TryGetValue(UiCatalog.OperatorModePath, out var v) ? UiCatalog.OperatorModeText(v.ToString()) : null;
 
     private static readonly string[] EnvIds = ["actor.heartrate", "actor.radiation", "actor.bodytemp", "actor.exttemp"];
 

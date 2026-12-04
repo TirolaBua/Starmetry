@@ -331,3 +331,110 @@ public class TemperatureFloorTests
         Assert.Equal(expected, UiCatalog.NoNegativeZero(text));
     }
 }
+
+public class NewPtuFieldTests
+{
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(-1.0, null)]
+    [InlineData(3.4028235e38, null)]
+    [InlineData(0.0, "< 1 min")]
+    [InlineData(59.0, "< 1 min")]
+    [InlineData(60.0, "1 min")]
+    [InlineData(61.0, "2 min")]
+    [InlineData(754.0, "13 min")]
+    public void EtaInWholeMinutesRoundedUp(double? seconds, string? expected) =>
+        Assert.Equal(expected, UiCatalog.FormatEtaMinutes(seconds));
+
+    [Theory]
+    [InlineData("QUANTUM_TRAVEL_STATE_TRAVELING", "Traveling")]
+    [InlineData("QUANTUM_TRAVEL_STATE_COOLDOWN", "Cooldown")]
+    [InlineData("QUANTUM_TRAVEL_STATE_UNSPECIFIED", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void QuantumState(string? value, string? expected) =>
+        Assert.Equal(expected, UiCatalog.QuantumStateText(value));
+
+    [Theory]
+    [InlineData("ACTOR_OPERATOR_MODE_FLIGHT", "Flight")]
+    [InlineData("ACTOR_OPERATOR_MODE_QUANTUM_NAVIGATION", "Quantum nav")]
+    [InlineData("ACTOR_OPERATOR_MODE_INACTIVE", "Inactive")]
+    [InlineData("ACTOR_OPERATOR_MODE_UNSPECIFIED", null)]
+    public void OperatorMode(string? value, string? expected) =>
+        Assert.Equal(expected, UiCatalog.OperatorModeText(value));
+}
+
+public class LocationAndContractTests
+{
+    private static readonly HashSet<string> NoMessages = [];
+
+    [Fact]
+    public void NoLocationMessageIsNull() =>
+        Assert.Null(LocationAndContract.ReadLocation(new Dictionary<string, object>(), NoMessages));
+
+    [Fact]
+    public void LocationWithHierarchyJurisdictionAndZone()
+    {
+        var values = new Dictionary<string, object>
+        {
+            ["actor.state.location.hierarchy[0].id"] = "stanton",
+            ["actor.state.location.hierarchy[0].display_name"] = "Stanton",
+            ["actor.state.location.hierarchy[1].id"] = "hurston", // without display_name → id
+            ["actor.state.location.jurisdiction.display_name"] = "Hurston Dynamics",
+            ["actor.state.location.armistice_zone"] = true,
+        };
+        HashSet<string> messages = ["actor.state.location", "actor.state.location.hierarchy[0]",
+            "actor.state.location.hierarchy[1]", "actor.state.location.jurisdiction"];
+        var loc = LocationAndContract.ReadLocation(values, messages)!;
+        Assert.Equal(["Stanton", "hurston"], loc.Hierarchy);
+        Assert.Equal("Hurston Dynamics", loc.Jurisdiction);
+        Assert.True(loc.ArmisticeZone);
+    }
+
+    [Fact]
+    public void ArmisticeMissingMeansFalse()
+    {
+        var loc = LocationAndContract.ReadLocation(new Dictionary<string, object>(), new HashSet<string> { "actor.state.location" })!;
+        Assert.False(loc.ArmisticeZone);
+        Assert.Empty(loc.Hierarchy);
+        Assert.Null(loc.Jurisdiction);
+    }
+
+    [Fact]
+    public void ContractFields()
+    {
+        const string d = "actor.state.tracked_contract.details";
+        var values = new Dictionary<string, object>
+        {
+            [d + ".title"] = "Deliver cargo",
+            [d + ".giver_name"] = "Covalex",
+            [d + ".contract_id"] = "abc",
+            [d + ".current_objective.text"] = "Pick up box",
+            [d + ".objectives_completed"] = 1u,
+            [d + ".objectives_total"] = 3u,
+            [d + ".ends_at_unix_ms"] = 1_796_000_000_000L,
+            ["actor.state.tracked_contract.revision"] = 4u,
+        };
+        var c = LocationAndContract.ReadContract(values, new HashSet<string> { "actor.state.tracked_contract" })!;
+        Assert.Equal("Deliver cargo", c.Title);
+        Assert.Equal("Covalex", c.GiverName);
+        Assert.Equal("Pick up box", c.CurrentObjective);
+        Assert.Equal(1u, c.ObjectivesCompleted);
+        Assert.Equal(3u, c.ObjectivesTotal);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1_796_000_000_000L), c.EndsAt);
+        Assert.Equal(4u, c.Revision);
+    }
+
+    [Fact]
+    public void NoContractIsNull() =>
+        Assert.Null(LocationAndContract.ReadContract(new Dictionary<string, object>(), NoMessages));
+
+    [Theory]
+    [InlineData(-5, "expired")]
+    [InlineData(30, "< 1 min")]
+    [InlineData(61, "2 min")]
+    [InlineData(3600, "1 h 00 min")]
+    [InlineData(7500, "2 h 05 min")]
+    public void Remaining(int seconds, string expected) =>
+        Assert.Equal(expected, LocationAndContract.FormatRemaining(TimeSpan.FromSeconds(seconds)));
+}
