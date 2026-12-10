@@ -47,6 +47,12 @@ public sealed class AppSettings
 
     /// <summary>Check GitHub for a new version at start and once an hour.</summary>
     public bool CheckForUpdates { get; set; } = true;
+
+    /// <summary>
+    /// Folder with locally built setups (Starmetry-Setup-&lt;version&gt;.exe), e.g. publish\setup of the source folder.
+    /// Empty = off. Only settable on the PC itself; such setups are installed without a signature check.
+    /// </summary>
+    public string LocalSetupFolder { get; set; } = "";
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

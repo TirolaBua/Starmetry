@@ -150,6 +150,23 @@ public class LiveCatalogTests
     public void GearStateFromEnum(string? value, GearState? expected) =>
         Assert.Equal(expected, UiCatalog.ParseGear(value));
 
+    [Theory]
+    [InlineData(GearState.Down, "Gear down")]
+    [InlineData(GearState.Up, "Gear up")]
+    [InlineData(GearState.Deploying, "Gear")]
+    [InlineData(GearState.Retracting, "Gear")]
+    [InlineData(null, "Gear")]
+    public void GearLabelFromState(GearState? state, string expected) =>
+        Assert.Equal(expected, UiCatalog.GearLabel(state));
+
+    [Theory]
+    // state = decoupled (field inverted): coupled → "Coupled", decoupled → "Decoupled"
+    [InlineData(false, "Coupled")]
+    [InlineData(true, "Decoupled")]
+    [InlineData(null, "Decoupled")]
+    public void DecoupledButtonLabelFollowsState(bool? state, string expected) =>
+        Assert.Equal(expected, UiCatalog.Decoupled.LabelFor(state));
+
     [Fact]
     public void BreathableTwoLinesBreakAfterNot()
     {

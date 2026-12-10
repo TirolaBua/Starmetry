@@ -1,9 +1,9 @@
 @* Button with a state colour. Without an action (the game offers none): looks like a normal button, a tap does nothing. *@
 @if (Action is null)
 {
-    <button type="button" class="sw @(Row ? "sw-row" : "") @(Tall ? "tall" : "") indicator @StateClass" title="@Def.Label">
+    <button type="button" class="sw @(Row ? "sw-row" : "") @(Tall ? "tall" : "") indicator @StateClass" title="@Label">
         @if (IconKind is not null) { <PowerIcon Kind="@IconKind" /> }
-        <span class="sw-label">@Def.Label</span>
+        <span class="sw-label">@Label</span>
         @if (ShowState) { <span class="sw-state">@StateText</span> }
     </button>
 }
@@ -12,7 +12,7 @@ else
     <button class="sw @(Row ? "sw-row" : "") @(Tall ? "tall" : "") @StateClass @(Armed ? "armed" : "") @(Pending ? "pending" : "")"
             disabled="@(!Enabled)" title="@Action" @onclick="() => OnClick.InvokeAsync(Action)">
         @if (IconKind is not null) { <PowerIcon Kind="@IconKind" /> }
-        <span class="sw-label">@(Armed ? "Confirm: " : "")@Def.Label</span>
+        <span class="sw-label">@(Armed ? "Confirm: " : "")@Label</span>
         @if (ShowState) { <span class="sw-state">@(Pending ? "switching …" : StateText)</span> }
     </button>
 }
@@ -30,6 +30,8 @@ else
     [Parameter] public EventCallback<string> OnClick { get; set; }
 
     private string? Action => Def.ActionFor(State);
+
+    private string Label => Def.LabelFor(State);
 
     private string? IconKind => State == true && Def.IconTrue is not null ? Def.IconTrue : Def.Icon;
 

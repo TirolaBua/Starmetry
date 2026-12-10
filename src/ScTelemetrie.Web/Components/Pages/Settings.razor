@@ -32,6 +32,27 @@
             </button>
         }
     </div>
+    @* Local test builds: the PC looks into its local setup folder – usable from every device *@
+    @if (Updates.LocalEnabled)
+    {
+        @if (Updates.LocalStatusText is { } localText)
+        {
+            <p class="muted">@localText</p>
+        }
+        else if (Updates.LocalAvailable is { } local)
+        {
+            <p class="ok">Local build @ReleaseInfo.Format(local.Version) from @local.BuiltUtc.ToLocalTime().ToString("dd.MM. HH:mm") is available.</p>
+        }
+        <div class="row">
+            <button class="btn" @onclick="CheckLocal" disabled="@Updates.Busy">Check local</button>
+            @if (Updates.LocalAvailable is { } localOffer && !Updates.Busy)
+            {
+                <button class="btn @(localArmed ? "armed" : "primary")" @onclick="InstallLocal">
+                    @(localArmed ? $"Confirm: install local {ReleaseInfo.Format(localOffer.Version)}" : $"Install local {ReleaseInfo.Format(localOffer.Version)}")
+                </button>
+            }
+        </div>
+    }
     @if (IsLocal)
     {
         <label class="row check">
@@ -133,6 +154,15 @@ else
         </section>
 
         <section class="group form">
+            <h2>Local test builds</h2>
+            <p class="muted small">Folder with self-built setups (Starmetry-Setup-&lt;version&gt;.exe). Then "Check local" appears under Updates on every device. These setups are installed without a signature check. Empty = off.</p>
+            <div class="row">
+                <label class="lbl">Setup folder</label>
+                <input class="input" @bind="localSetupFolder" placeholder="e.g. C:\…\Starmetry\publish\setup" />
+            </div>
+        </section>
+
+        <section class="group form">
             <h2>Starmetry</h2>
             <p class="muted small">Starmetry runs in the background. Start it again with the Starmetry icon on the desktop or in the Start menu.</p>
             <button class="btn @(quitArmed ? "armed" : "danger")" @onclick="Quit">@(quitArmed ? "Confirm: quit Starmetry" : "Quit Starmetry")</button>
@@ -160,6 +190,8 @@ else
     private bool saved;
     private bool quitArmed;
     private bool updateArmed;
+    private bool localArmed;
+    private string localSetupFolder = "";
     private bool checkUpdates;
     private AutostartState autostart;
     private string? autostartError;
@@ -188,6 +220,19 @@ else
         if (!updateArmed) { updateArmed = true; return; }
         updateArmed = false;
         _ = Updates.InstallAsync();
+    }
+
+    private void CheckLocal()
+    {
+        localArmed = false;
+        Updates.CheckLocal();
+    }
+
+    private void InstallLocal()
+    {
+        if (!localArmed) { localArmed = true; return; }
+        localArmed = false;
+        _ = Updates.InstallLocalAsync();
     }
 
     private void SetCheckUpdates(ChangeEventArgs e)
@@ -242,6 +287,7 @@ else
         defaultBehavior = s.DefaultMissingBehavior;
         ups = s.UiUpdatesPerSecond;
         token = s.AccessToken;
+        localSetupFolder = s.LocalSetupFolder;
         checkUpdates = s.CheckForUpdates;
         autostart = Autostart.State;
         Updates.Changed += OnUpdatesChanged;
@@ -274,6 +320,7 @@ else
             s.DefaultMissingBehavior = defaultBehavior;
             s.UiUpdatesPerSecond = Math.Clamp(ups, 1, 30);
             s.AccessToken = token.Trim();
+            s.LocalSetupFolder = localSetupFolder.Trim().Trim('"');
         });
         saved = true;
     }

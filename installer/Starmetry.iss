@@ -66,6 +66,11 @@ Type: files; Name: "{app}\status.json"
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[INI]
+; install time for "Check local" (Settings): a local setup of the same version only counts as newer if it was built
+; after this install. The app reads the modification time of install.ini (LocalSetup.InstallStampName in Update.cs).
+Filename: "{app}\install.ini"; Section: "Setup"; Key: "InstalledAt"; String: "{code:InstallTime}"
+
 [Icons]
 Name: "{autoprograms}\Starmetry"; Filename: "{app}\Starmetry.exe"; WorkingDir: "{app}"; Comment: "Starmetry - Star Citizen telemetry on your tablet"; Flags: runminimized
 Name: "{autodesktop}\Starmetry"; Filename: "{app}\Starmetry.exe"; WorkingDir: "{app}"; Comment: "Starmetry - Star Citizen telemetry on your tablet"; Tasks: desktopicon; Flags: runminimized
@@ -148,6 +153,12 @@ begin
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM Starmetry.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Sleep(1000);
   end;
+end;
+
+{ for [INI]: a new value on every install, so that install.ini is written each time }
+function InstallTime(Param: String): String;
+begin
+  Result := GetDateTimeString('yyyy-mm-dd hh:nn:ss', '-', ':');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

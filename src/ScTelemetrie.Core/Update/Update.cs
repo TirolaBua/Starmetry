@@ -70,6 +70,41 @@ public sealed record ReleaseInfo(Version Version, string Tag, string Notes, stri
         e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.True;
 }
 
+/// <summary>A setup in the local setup folder (test builds on the gaming PC, unsigned).</summary>
+public sealed record LocalSetup(Version Version, string Path, DateTime BuiltUtc)
+{
+    /// <summary>Written by the setup into the program folder on every install (installer\Starmetry.iss, [INI]).
+    /// Its modification time is the install time.</summary>
+    public const string InstallStampName = "install.ini";
+
+    /// <summary>Newest Starmetry-Setup-&lt;version&gt;.exe in the folder: highest version, then newest file. null = none.</summary>
+    public static LocalSetup? FindNewest(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return null;
+        LocalSetup? best = null;
+        foreach (var file in Directory.EnumerateFiles(folder, "Starmetry-Setup-*.exe"))
+        {
+            var name = System.IO.Path.GetFileNameWithoutExtension(file)["Starmetry-Setup-".Length..];
+            if (ReleaseInfo.ParseVersion(name) is not { } v) continue;
+            var candidate = new LocalSetup(v, file, File.GetLastWriteTimeUtc(file));
+            if (best is null || v > best.Version || (v == best.Version && candidate.BuiltUtc > best.BuiltUtc)) best = candidate;
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// Offer the local setup? Higher version, or the same version built after the last install
+    /// (test builds keep the version number). Without an install time only a higher version counts.
+    /// </summary>
+    public bool IsNewerThan(Version running, DateTime? installedUtc)
+    {
+        var mine = ReleaseInfo.Normalize(Version);
+        var theirs = ReleaseInfo.Normalize(running);
+        if (mine != theirs) return mine > theirs;
+        return installedUtc is { } t && BuiltUtc > t;
+    }
+}
+
 /// <summary>
 /// Signature of the update packages – ECDSA P-256 with SHA-256 over the whole file (since 0.22: the setup exe).
 /// The .sig file contains the signature (IEEE P1363, 64 bytes) as Base64 text.

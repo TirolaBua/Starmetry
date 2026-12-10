@@ -37,8 +37,18 @@ public sealed record ToggleDef(
     // icon before the label (PowerIcon.razor), null = none
     string? Icon = null,
     // icon used instead of Icon when the state is on, e.g. a broken chain for Decoupled
-    string? IconTrue = null)
+    string? IconTrue = null,
+    // label shown when the state is on/off instead of Label, e.g. "Decoupled"/"Coupled"; Label stays the key
+    string? LabelTrue = null,
+    string? LabelFalse = null)
 {
+    public string LabelFor(bool? state) => state switch
+    {
+        true => LabelTrue ?? Label,
+        false => LabelFalse ?? Label,
+        _ => Label,
+    };
+
     public string? ActionFor(bool? state) => state switch
     {
         true when OffAction is not null => OffAction,
@@ -218,7 +228,8 @@ public static class UiCatalog
         // [verified on /actions] toggle and on/off both switch in game. With on/off the Live button stayed
         // on "switching" → [guess] on/off are named the other way round. Hence only the toggle.
         new("Decoupled", "vehicle.state.flight.settings.ifcs_coupled.active", "v_ifcs_vector_decoupling_toggle",
-            TrueClass: "blue", Invert: true, Icon: "chain", IconTrue: "chain-broken"),
+            TrueClass: "blue", Invert: true, Icon: "chain", IconTrue: "chain-broken",
+            LabelTrue: "Decoupled", LabelFalse: "Coupled"),
         // [verified: action list + schema] vtol is VehicleComponentDeploymentState; deploying/deployed = on
         new("VTOL", "vehicle.state.flight.state.vtol", "v_vtol_toggle", "v_vtol_on", "v_vtol_off",
             TrueEnumSuffixes: ["_DEPLOYED", "_DEPLOYING"]),
@@ -281,6 +292,14 @@ public static class UiCatalog
     /// </summary>
     public const string GearPath = "vehicle.state.flight.state.gear";
     public const string GearToggleAction = "v_toggle_landing_system";
+
+    /// <summary>Button label: "Gear down"/"Gear up", just "Gear" while moving or unknown.</summary>
+    public static string GearLabel(GearState? g) => g switch
+    {
+        GearState.Down => "Gear down",
+        GearState.Up => "Gear up",
+        _ => "Gear",
+    };
 
     /// <summary>Landing gear state from the enum value. null = unknown.</summary>
     public static GearState? ParseGear(string? value) => value switch

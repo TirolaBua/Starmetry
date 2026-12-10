@@ -116,7 +116,7 @@ else if (inShip)
                         @onclick="() => ClickAsync(UiCatalog.GearToggleAction)">
                     @* One icon; position = colour, movement = arrow *@
                     <PowerIcon Kind="gear-down" />
-                    <span class="sw-label">Gear</span>
+                    <span class="sw-label">@UiCatalog.GearLabel(gear)</span>
                     @MoveArrow(gear)
                 </button>
                 @* Lights: toggle only, state from lights_enabled [verified: recording 20261123-184924-PTU] *@

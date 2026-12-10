@@ -18,6 +18,9 @@ public enum UpdateStage { Idle, Checking, Downloading, Verifying, Installing, Re
 ///     start the setup (<see cref="UpdateInstall.Arguments"/>, /SILENT) and exit. The setup replaces the program files
 ///     and starts the new version; the page reconnects. No automatic rollback (Alu, 04.12.2026).
 /// Not in an MSIX package (Store) and not outside Windows.
+/// Local test builds: "Check local" looks into <see cref="AppSettings.LocalSetupFolder"/> (set on the PC only)
+/// and offers a newer setup from there (<see cref="LocalSetup.IsNewerThan"/>). It is installed without a signature
+/// check – whoever can write to that folder on the PC already controls this Windows account.
 /// </summary>
 public sealed class UpdateService(SettingsStore store, AppPaths paths, TelemetryHub hub, IHostApplicationLifetime life, ILogger<UpdateService> log) : BackgroundService
 {
@@ -49,6 +52,78 @@ public sealed class UpdateService(SettingsStore store, AppPaths paths, Telemetry
         or UpdateStage.Installing or UpdateStage.Restarting;
 
     public event Action? Changed;
+
+    /// <summary>Newer setup in the local setup folder – otherwise null.</summary>
+    public LocalSetup? LocalAvailable { get; private set; }
+    /// <summary>Result of the last "Check local".</summary>
+    public string? LocalStatusText { get; private set; }
+
+    /// <summary>A local setup folder is set.</summary>
+    public bool LocalEnabled => !string.IsNullOrWhiteSpace(store.Current.LocalSetupFolder);
+
+    /// <summary>Install time of this installation (modification time of install.ini); null = unknown.</summary>
+    private static DateTime? InstalledUtc
+    {
+        get
+        {
+            var stamp = Path.Combine(AppContext.BaseDirectory, LocalSetup.InstallStampName);
+            return File.Exists(stamp) ? File.GetLastWriteTimeUtc(stamp) : null;
+        }
+    }
+
+    /// <summary>Looks into the local setup folder (button "Check local", no limit – it is only a folder).</summary>
+    public void CheckLocal()
+    {
+        var folder = store.Current.LocalSetupFolder;
+        LocalAvailable = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(folder)) LocalStatusText = "No local setup folder set.";
+            else if (!Directory.Exists(folder)) LocalStatusText = "Local setup folder not found.";
+            else if (LocalSetup.FindNewest(folder) is not { } s) LocalStatusText = "No local setup found.";
+            else if (!s.IsNewerThan(Running, InstalledUtc))
+                LocalStatusText = $"No newer local build (newest: {ReleaseInfo.Format(s.Version)}, {s.BuiltUtc.ToLocalTime():dd.MM. HH:mm}).";
+            else
+            {
+                LocalAvailable = s;
+                LocalStatusText = null;
+            }
+        }
+        catch (Exception e)
+        {
+            LocalStatusText = "Local check failed: " + e.Message;
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Copies the offered local setup to download\, starts it and exits. No signature check (see above).</summary>
+    public async Task InstallLocalAsync()
+    {
+        var s = LocalAvailable;
+        if (s is null || !await _gate.WaitAsync(0)) return;
+        string? setupFile = null;
+        try
+        {
+            if (!Supported) throw new PlatformNotSupportedException("Updates are only available in the installed Windows app.");
+            var v = ReleaseInfo.Format(s.Version);
+            log.LogWarning("Installing local build {Version} from {Path}", v, s.Path);
+            Set(UpdateStage.Installing, null);
+            Directory.CreateDirectory(paths.DownloadDir);
+            setupFile = Path.Combine(paths.DownloadDir, ReleaseInfo.SetupName(s.Version));
+            File.Copy(s.Path, setupFile, overwrite: true);
+            StartSetup(setupFile, v);
+        }
+        catch (Exception e)
+        {
+            log.LogError(e, "Local update failed");
+            if (setupFile is not null) TryDelete(setupFile);
+            Set(UpdateStage.Failed, "Update failed: " + e.Message);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
     public string StageText => Stage switch
     {
@@ -198,17 +273,7 @@ public sealed class UpdateService(SettingsStore store, AppPaths paths, Telemetry
             if (!ReleaseSigning.Verify(await File.ReadAllBytesAsync(setupFile), sig, UpdatePublicKey.Pem))
                 throw new InvalidOperationException("Signature check failed – the update was not installed.");
 
-            hub.StopRecording();
-            var logFile = Path.Combine(paths.LogsDir, $"setup-{v}.log");
-            Process.Start(new ProcessStartInfo(setupFile, UpdateInstall.Arguments(logFile))
-            {
-                UseShellExecute = false,
-                WorkingDirectory = paths.DownloadDir,
-            });
-            Set(UpdateStage.Restarting, null);
-            log.LogWarning("Started the setup for {Version} – exiting so it can replace the files.", v);
-            // exit cleanly; the setup waits for it (installer\Starmetry.iss, PrepareToInstall) and starts the new version
-            _ = Task.Delay(TimeSpan.FromSeconds(1)).ContinueWith(_ => life.StopApplication());
+            StartSetup(setupFile, v);
         }
         catch (Exception e)
         {
@@ -220,6 +285,23 @@ public sealed class UpdateService(SettingsStore store, AppPaths paths, Telemetry
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>Starts the setup (/SILENT) and exits so that it can replace the files.</summary>
+    private void StartSetup(string setupFile, string v)
+    {
+        Directory.CreateDirectory(paths.LogsDir);
+        hub.StopRecording();
+        var logFile = Path.Combine(paths.LogsDir, $"setup-{v}.log");
+        Process.Start(new ProcessStartInfo(setupFile, UpdateInstall.Arguments(logFile))
+        {
+            UseShellExecute = false,
+            WorkingDirectory = paths.DownloadDir,
+        });
+        Set(UpdateStage.Restarting, null);
+        log.LogWarning("Started the setup for {Version} – exiting so it can replace the files.", v);
+        // exit cleanly; the setup waits for it (installer\Starmetry.iss, PrepareToInstall) and starts the new version
+        _ = Task.Delay(TimeSpan.FromSeconds(1)).ContinueWith(_ => life.StopApplication());
     }
 
     /// <summary>Removes setups of earlier updates from download\.</summary>
