@@ -425,7 +425,12 @@ else
     private ToggleDef AdvancedHudNow =>
         UiCatalog.AdvancedHud with { StatePath = StateOf(UiCatalog.NavMode) == true ? UiCatalog.AdvancedHudNavPath : UiCatalog.AdvancedHudScmPath };
 
-    // Hold − / +: repeat the action every 125 ms (hold_ms 125) until released; at most 30 s (Alu, 18.12.)
+    // Hold − / +: repeat the action until released; at most 30 s (Alu, 18.12.).
+    // The game answers RATE_LIMITED if the same action comes again within 200 ms or its hold is still running
+    // [CIG SDK docs/telemetry-service.md, "Trigger game actions"] → one send every 205 ms (Alu, 18.12.),
+    // each held for 125 ms, so the hold has ended before the next send.
+    private const int HoldRepeatMs = 205;
+    private const int HoldPressMs = 125;
     private CancellationTokenSource? holdCts;
 
     private void HoldStart(string action)
@@ -439,8 +444,10 @@ else
             {
                 while (!cts.IsCancellationRequested)
                 {
-                    await Hub.TriggerAsync(action, 125);
-                    await Task.Delay(125, cts.Token);
+                    var sent = System.Diagnostics.Stopwatch.StartNew();
+                    await Hub.TriggerAsync(action, HoldPressMs);
+                    var wait = HoldRepeatMs - (int)sent.ElapsedMilliseconds;
+                    if (wait > 0) await Task.Delay(wait, cts.Token);
                 }
             }
             catch (OperationCanceledException) { }

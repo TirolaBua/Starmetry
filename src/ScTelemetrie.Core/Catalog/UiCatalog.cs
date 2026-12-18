@@ -299,7 +299,7 @@ public static class UiCatalog
     public static readonly ToggleDef CruiseMode = new("Cruise mode", "vehicle.state.flight.settings.ifcs_cruise_mode.active",
         "v_ifcs_throttle_swap_mode", Icon: "cruise");
 
-    /// <summary>Speed limiter down/up – holdable, hold_ms = how long the button was held.</summary>
+    /// <summary>Speed limiter down/up – holdable. Home.razor repeats while held: one send every 205 ms with hold_ms 125.</summary>
     public const string SpeedLimiterDownAction = "v_ifcs_speed_limiter_down";
     public const string SpeedLimiterUpAction = "v_ifcs_speed_limiter_up";
 

@@ -403,8 +403,8 @@ public sealed class TelemetryHub : BackgroundService
             {
                 // 5.0 RC1+: the game checks "authorization: Bearer <passphrase>"
                 SetState(LinkState.Error, _client?.SendsPassphrase == true
-                    ? "The game rejected the passphrase. Open Settings → Connection to the game, turn on telemetry again and restart the game."
-                    : "The game needs a passphrase. Open Settings → Connection to the game, turn on telemetry and restart the game.");
+                    ? "The game rejected the passphrase. If you made a new one in the game (Regenerate), exit the game once so it saves it, then start it again."
+                    : "No passphrase found. In the game, turn on Game Telemetry (Options › Comms, FOIP, VR & Head Tracking), then exit the game once so it saves the passphrase.");
                 _log.LogWarning("Telemetry rejected: {Status} {Detail}", ex.StatusCode, ex.Status.Detail);
             }
             catch (Exception ex)

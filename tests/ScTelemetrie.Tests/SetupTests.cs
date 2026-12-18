@@ -6,7 +6,7 @@ using ScTelemetrie.Core.Update;
 
 namespace ScTelemetrie.Tests;
 
-/// <summary>Finding the Star Citizen folder, turning on telemetry in USER.cfg/attributes.xml.</summary>
+/// <summary>Finding the Star Citizen folder.</summary>
 public class SetupTests
 {
     private const string Rsi = @"C:\Program Files\Roberts Space Industries\StarCitizen";
@@ -63,14 +63,6 @@ public class SetupTests
     }
 
     [Fact]
-    public void CfgKeysPerChannel()
-    {
-        Assert.Contains(TelemetrySetup.CfgKeysFor("PTU"), k => k.Key == UserCfg.TelemetryEnabled);
-        Assert.Contains(TelemetrySetup.CfgKeysFor("LIVE"), k => k.Key == UserCfg.ServerAddress && k.Value == "127.0.0.1:2942");
-        Assert.DoesNotContain(TelemetrySetup.CfgKeysFor("HOTFIX"), k => k.Key == UserCfg.TelemetryEnabled);
-    }
-
-    [Fact]
     public void VersionFromManifestDecides()
     {
         static BuildManifest M(string branch) => new(branch, "1", "x", "", "", "", "", "");
@@ -83,181 +75,68 @@ public class SetupTests
     }
 
     [Fact]
-    public void CfgKeepsOtherLinesCommentsAndCrlf()
+    public void PassphraseSendable()
     {
-        var before = "; my settings\r\nr_DisplayInfo = 2\r\ngrpc.client.server.enabled = 0\r\n-- grpc.client.server.address = 1.2.3.4:1\r\n";
-        var (after, changed) = TelemetrySetup.ApplyCfg(before, TelemetrySetup.CfgKeysFor("LIVE"));
-        Assert.Equal(
-            "; my settings\r\nr_DisplayInfo = 2\r\ngrpc.client.server.enabled = 1\r\n-- grpc.client.server.address = 1.2.3.4:1\r\ngrpc.client.server.address = 127.0.0.1:2942\r\n",
-            after);
-        Assert.Equal([UserCfg.ServerEnabled, UserCfg.ServerAddress], changed);
-        Assert.Empty(TelemetrySetup.MissingCfg(after, TelemetrySetup.CfgKeysFor("LIVE")));
+        Assert.True(TelemetrySetup.IsSendable("my own pass phrase!"));
+        Assert.False(TelemetrySetup.IsSendable("tab\there"));
+        Assert.False(TelemetrySetup.IsSendable("caf\u00e9"));
+        Assert.False(TelemetrySetup.IsSendable(new string('a', 129)));
+        Assert.False(TelemetrySetup.IsSendable(""));
     }
 
     [Fact]
-    public void CfgAlreadyCorrectStaysByteIdentical()
+    public void AttributesAreParsedAndDecoded()
     {
-        // Alus PTU-USER.cfg (26.11.2026)
-        var alu = "server.game.telemetry.enabled = 1\r\nserver.game.telemetry.trigger.actions.enabled = 1\r\ngrpc.client.server.port = 2942\r\ngrpc.client.server.enabled = 1\r\n";
-        var (after, changed) = TelemetrySetup.ApplyCfg(alu, TelemetrySetup.CfgKeysFor("PTU"));
-        Assert.Same(alu, after);
-        Assert.Empty(changed);
-    }
-
-    [Fact]
-    public void CfgCreatedFromNothing()
-    {
-        var (after, changed) = TelemetrySetup.ApplyCfg("", TelemetrySetup.CfgKeysFor("PTU"));
-        Assert.Equal(4, changed.Count);
-        Assert.EndsWith("grpc.client.server.port = 2942\r\n", after);
-    }
-
-    [Fact]
-    public void CfgSpaceSeparatedAndCaseInsensitive()
-    {
-        var (after, _) = TelemetrySetup.ApplyCfg("GRPC.Client.Server.Enabled 0\n", [new(UserCfg.ServerEnabled, "1")]);
-        Assert.Equal("grpc.client.server.enabled = 1\n", after);
-    }
-
-    private const string Attrs = "<Attributes Version=\"35\">\r\n <Attr name=\"ADSMouseSensitivity\" value=\"1\"/>\r\n <Attr name=\"GameTelemetryEnabled\" value=\"0\"/>\r\n</Attributes>\r\n";
-
-    [Fact]
-    public void AttributesSetAndInsertedKeepingFormat()
-    {
-        var (after, changed) = TelemetrySetup.ApplyAttributes(Attrs, TelemetrySetup.AttributeKeys);
-        Assert.Equal(
-            "<Attributes Version=\"35\">\r\n <Attr name=\"ADSMouseSensitivity\" value=\"1\"/>\r\n <Attr name=\"GameTelemetryEnabled\" value=\"1\"/>\r\n <Attr name=\"GameTelemetryTriggerActions\" value=\"1\"/>\r\n</Attributes>\r\n",
-            after);
-        Assert.Equal(["GameTelemetryEnabled", "GameTelemetryTriggerActions"], changed);
-        Assert.Empty(TelemetrySetup.MissingAttributes(after, TelemetrySetup.AttributeKeys));
-        var (again, none) = TelemetrySetup.ApplyAttributes(after, TelemetrySetup.AttributeKeys);
-        Assert.Same(after, again);
-        Assert.Empty(none);
-    }
-
-    [Fact]
-    public void EnableWritesFilesWithBackupOnce()
-    {
-        var tmp = Directory.CreateTempSubdirectory("sct-chan-");
-        try
-        {
-            var dir = Path.Combine(tmp.FullName, "PTU");
-            Directory.CreateDirectory(Path.Combine(dir, "Bin64"));
-            File.WriteAllText(Path.Combine(dir, "Bin64", "StarCitizen.exe"), "x");
-            File.WriteAllText(Path.Combine(dir, "USER.cfg"), "r_DisplayInfo = 2\r\n");
-            var attr = Path.Combine(dir, TelemetrySetup.AttributesRelativePath);
-            Directory.CreateDirectory(Path.GetDirectoryName(attr)!);
-            File.WriteAllText(attr, Attrs);
-
-            var channel = Assert.Single(ChannelScanner.Scan(tmp.FullName));
-            Assert.False(TelemetrySetup.Check(channel).Ok);
-
-            var r = TelemetrySetup.Enable(channel);
-            Assert.True(r.Ok, r.Error);
-            Assert.Equal("r_DisplayInfo = 2\r\n", File.ReadAllText(Path.Combine(dir, "USER.cfg.bak")));
-            Assert.Equal(Attrs, File.ReadAllText(attr + ".bak"));
-
-            // second time: nothing to do, the backup stays the original
-            File.WriteAllText(Path.Combine(dir, "USER.cfg"), "grpc.client.server.enabled = 0\r\n");
-            Assert.True(TelemetrySetup.Enable(channel).Ok);
-            Assert.Equal("r_DisplayInfo = 2\r\n", File.ReadAllText(Path.Combine(dir, "USER.cfg.bak")));
-        }
-        finally
-        {
-            tmp.Delete(true);
-        }
-    }
-
-    [Fact]
-    public void EnableWithoutAttributesFileCreatesCfgOnly()
-    {
-        var tmp = Directory.CreateTempSubdirectory("sct-chan-");
-        try
-        {
-            var dir = Path.Combine(tmp.FullName, "PTU");
-            Directory.CreateDirectory(Path.Combine(dir, "Bin64"));
-            File.WriteAllText(Path.Combine(dir, "Bin64", "StarCitizen.exe"), "x");
-            var r = TelemetrySetup.Enable(Assert.Single(ChannelScanner.Scan(tmp.FullName)));
-            Assert.True(r.Ok, r.Error);
-            Assert.False(r.AttributesExists);
-            Assert.True(File.Exists(Path.Combine(dir, "USER.cfg")));
-            Assert.False(File.Exists(Path.Combine(dir, "USER.cfg.bak")));
-        }
-        finally
-        {
-            tmp.Delete(true);
-        }
+        var a = TelemetrySetup.ParseAttributes("<Attributes Version=\"35\">\r\n <Attr name=\"GameTelemetryPassphrase\" value=\"pilot&amp;vanguard\"/>\r\n</Attributes>\r\n");
+        Assert.Equal("pilot&vanguard", a[TelemetrySetup.PassphraseAttribute]);
     }
 }
 
+/// <summary>Read-only check of the game settings (Starmetry never writes game files – licence §4).</summary>
 public class SetupLiveTests
 {
-    [Fact]
-    public void Live4LeavesAttributesAlone()
+    private static string MakeChannel(DirectoryInfo tmp, string name, string branch)
     {
-        var tmp = Directory.CreateTempSubdirectory("sct-chan-");
-        try
-        {
-            var dir = Path.Combine(tmp.FullName, "LIVE");
-            Directory.CreateDirectory(Path.Combine(dir, "Bin64"));
-            File.WriteAllText(Path.Combine(dir, "Bin64", "StarCitizen.exe"), "x");
-            File.WriteAllText(Path.Combine(dir, "build_manifest.id"), """{ "Data": { "Branch": "sc-alpha-4.10.0", "RequestedP4ChangeNum": "13220821" } }""");
-            var attr = Path.Combine(dir, TelemetrySetup.AttributesRelativePath);
-            Directory.CreateDirectory(Path.GetDirectoryName(attr)!);
-            const string a = "<Attributes Version=\"35\">\r\n</Attributes>\r\n";
-            File.WriteAllText(attr, a);
-
-            var r = TelemetrySetup.Enable(Assert.Single(ChannelScanner.Scan(tmp.FullName)));
-            Assert.True(r.Ok, r.Error);
-            Assert.Equal(a, File.ReadAllText(attr));
-            Assert.Equal("grpc.client.server.enabled = 1\r\ngrpc.client.server.address = 127.0.0.1:2942\r\n", File.ReadAllText(Path.Combine(dir, "USER.cfg")));
-        }
-        finally
-        {
-            tmp.Delete(true);
-        }
-    }
-
-    private static string MakePtu(DirectoryInfo tmp, string branch = "sc-alpha-5.0.0")
-    {
-        var dir = Path.Combine(tmp.FullName, "PTU");
+        var dir = Path.Combine(tmp.FullName, name);
         Directory.CreateDirectory(Path.Combine(dir, "Bin64"));
         File.WriteAllText(Path.Combine(dir, "Bin64", "StarCitizen.exe"), "x");
-        File.WriteAllText(Path.Combine(dir, "build_manifest.id"), "{ \"Data\": { \"Branch\": \"" + branch + "\", \"RequestedP4ChangeNum\": \"13459838\" } }");
+        File.WriteAllText(Path.Combine(dir, "build_manifest.id"), "{ \"Data\": { \"Branch\": \"" + branch + "\", \"RequestedP4ChangeNum\": \"13461600\" } }");
         return dir;
     }
 
+    private static string MakePtu(DirectoryInfo tmp) => MakeChannel(tmp, "PTU", "sc-alpha-5.0.0");
+
+    private static void WriteAttrs(string dir, string attrs)
+    {
+        var path = Path.Combine(dir, TelemetrySetup.AttributesRelativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "<Attributes Version=\"35\">\r\n" + attrs + "</Attributes>\r\n");
+    }
+
+    private static Dictionary<string, string> Snapshot(DirectoryInfo tmp) =>
+        Directory.GetFiles(tmp.FullName, "*", SearchOption.AllDirectories)
+            .ToDictionary(f => f, f => File.ReadAllText(f));
+
     [Fact]
-    public void Ptu5RepairsLeftover4xCfgAndAddsPassphrase()
+    public void Ptu5OptionsFromProfile()
     {
         var tmp = Directory.CreateTempSubdirectory("sct-chan-");
         try
         {
             var dir = MakePtu(tmp);
-            // Alus PTU-USER.cfg on 18.12.2026: still the 4.x variant, game said "No services configured"
-            File.WriteAllText(Path.Combine(dir, "USER.cfg"), "grpc.client.server.enabled = 1\r\ngrpc.client.server.address = 127.0.0.1:2942\r\n");
             var channel = Assert.Single(ChannelScanner.Scan(tmp.FullName));
 
-            var before = TelemetrySetup.Check(channel);
-            Assert.Contains(UserCfg.TelemetryEnabled, before.CfgMissing);
-            Assert.Contains(UserCfg.TelemetryPassphrase, before.CfgMissing);
-            Assert.Contains(UserCfg.ServerAddress + " (obsolete)", before.CfgMissing);
+            var none = TelemetrySetup.Check(channel);
+            Assert.True(none.Telemetry5);
+            Assert.False(none.AttributesExists);
+            Assert.Equal([TelemetrySetup.OptionTelemetry, TelemetrySetup.OptionActions, TelemetrySetup.OptionPassphrase], none.Missing);
 
-            var r = TelemetrySetup.Enable(channel);
-            Assert.True(r.Ok, r.Error ?? string.Join(", ", r.CfgMissing));
-            var cfg = UserCfg.Load(dir);
-            Assert.Null(cfg.Get(UserCfg.ServerAddress));
-            Assert.Equal("2942", cfg.Get(UserCfg.ServerPort));
-            Assert.True(cfg.IsOn(UserCfg.TelemetryEnabled));
-            var pass = cfg.Passphrase;
-            Assert.True(TelemetrySetup.IsSendable(pass));
-            Assert.Equal(pass, TelemetrySetup.FindPassphrase(dir));
-            Assert.True(File.Exists(Path.Combine(dir, "USER.cfg.bak")));
+            // as the game writes it after "Game Telemetry = Yes" (names: Alus attributes.xml 18.12.2026)
+            WriteAttrs(dir, " <Attr name=\"GameTelemetryEnabled\" value=\"1\"/>\r\n <Attr name=\"GameTelemetryPassphrase\" value=\"amber-river-stone\"/>\r\n");
+            Assert.Equal([TelemetrySetup.OptionActions], TelemetrySetup.Check(channel).Missing);
 
-            // second run keeps the passphrase and changes nothing
-            var text = File.ReadAllText(Path.Combine(dir, "USER.cfg"));
-            Assert.True(TelemetrySetup.Enable(channel).Ok);
-            Assert.Equal(text, File.ReadAllText(Path.Combine(dir, "USER.cfg")));
+            WriteAttrs(dir, " <Attr name=\"GameTelemetryEnabled\" value=\"1\"/>\r\n <Attr name=\"GameTelemetryTriggerActions\" value=\"1\"/>\r\n <Attr name=\"GameTelemetryPassphrase\" value=\"amber-river-stone\"/>\r\n");
+            Assert.True(TelemetrySetup.Check(channel).Ok);
         }
         finally
         {
@@ -266,26 +145,71 @@ public class SetupLiveTests
     }
 
     [Fact]
-    public void OwnPassphraseIsKept()
+    public void UserCfgWinsOverProfile()
     {
-        var cfg = "server.game.telemetry.passphrase = my own pass phrase!\r\n";
-        var keys = TelemetrySetup.CfgKeysWithPassphrase("PTU", null, cfg);
-        Assert.Contains(keys, k => k.Key == UserCfg.TelemetryPassphrase && k.Value == "my own pass phrase!");
-        Assert.DoesNotContain(TelemetrySetup.CfgKeysWithPassphrase("LIVE", null, ""), k => k.Key == UserCfg.TelemetryPassphrase);
-        Assert.Empty(TelemetrySetup.ObsoleteCfgKeysFor("LIVE"));
+        var tmp = Directory.CreateTempSubdirectory("sct-chan-");
+        try
+        {
+            var dir = MakePtu(tmp);
+            WriteAttrs(dir, " <Attr name=\"GameTelemetryEnabled\" value=\"1\"/>\r\n <Attr name=\"GameTelemetryTriggerActions\" value=\"1\"/>\r\n");
+            File.WriteAllText(Path.Combine(dir, "USER.cfg"), "server.game.telemetry.enabled = 0\r\nserver.game.telemetry.passphrase = from-cfg\r\n");
+            var r = TelemetrySetup.Check(Assert.Single(ChannelScanner.Scan(tmp.FullName)));
+            Assert.Equal([TelemetrySetup.OptionTelemetry], r.Missing);
+
+            // Alus PTU USER.cfg since 18.12.2026: everything set by hand
+            File.WriteAllText(Path.Combine(dir, "USER.cfg"), "server.game.telemetry.enabled = 1\r\nserver.game.telemetry.trigger.actions.enabled = 1\r\nserver.game.telemetry.passphrase = from-cfg\r\n");
+            Assert.True(TelemetrySetup.Check(Assert.Single(ChannelScanner.Scan(tmp.FullName))).Ok);
+        }
+        finally
+        {
+            tmp.Delete(true);
+        }
     }
 
     [Fact]
-    public void GeneratedPassphrasesAreSendableAndDifferent()
+    public void Live4NeedsServerEnabledInUserCfg()
     {
-        var a = TelemetrySetup.GeneratePassphrase();
-        var b = TelemetrySetup.GeneratePassphrase();
-        Assert.NotEqual(a, b);
-        Assert.Matches("^starmetry(-[a-z0-9]{5}){4}$", a);
-        Assert.True(TelemetrySetup.IsSendable(a));
-        Assert.False(TelemetrySetup.IsSendable("tab\there"));
-        Assert.False(TelemetrySetup.IsSendable("caf\u00e9"));
-        Assert.False(TelemetrySetup.IsSendable(new string('a', 129)));
+        var tmp = Directory.CreateTempSubdirectory("sct-chan-");
+        try
+        {
+            var dir = MakeChannel(tmp, "LIVE", "sc-alpha-4.10.0");
+            var channel = Assert.Single(ChannelScanner.Scan(tmp.FullName));
+            var r = TelemetrySetup.Check(channel);
+            Assert.False(r.Telemetry5);
+            Assert.Equal([UserCfg.ServerEnabled], r.Missing);
+
+            File.WriteAllText(Path.Combine(dir, "USER.cfg"), string.Join("\r\n", TelemetrySetup.ManualCfgLines4x) + "\r\n");
+            Assert.True(TelemetrySetup.Check(channel).Ok);
+            Assert.Equal(2942, UserCfg.Load(dir).Port);
+        }
+        finally
+        {
+            tmp.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void CheckNeverWritesGameFiles()
+    {
+        var tmp = Directory.CreateTempSubdirectory("sct-chan-");
+        try
+        {
+            var dir = MakePtu(tmp);
+            File.WriteAllText(Path.Combine(dir, "USER.cfg"), "r_DisplayInfo = 2\r\n");
+            WriteAttrs(dir, " <Attr name=\"GameTelemetryEnabled\" value=\"0\"/>\r\n");
+            MakeChannel(tmp, "LIVE", "sc-alpha-4.10.0");
+            var before = Snapshot(tmp);
+            foreach (var c in ChannelScanner.Scan(tmp.FullName))
+            {
+                TelemetrySetup.Check(c);
+                TelemetrySetup.FindPassphrase(c.Directory);
+            }
+            Assert.Equal(before, Snapshot(tmp));
+        }
+        finally
+        {
+            tmp.Delete(true);
+        }
     }
 
     [Fact]
@@ -296,9 +220,7 @@ public class SetupLiveTests
         {
             var dir = MakePtu(tmp);
             Assert.Null(TelemetrySetup.FindPassphrase(dir));
-            var attr = Path.Combine(dir, TelemetrySetup.AttributesRelativePath);
-            Directory.CreateDirectory(Path.GetDirectoryName(attr)!);
-            File.WriteAllText(attr, "<Attributes Version=\"35\">\r\n <Attr name=\"GameTelemetryPassphrase\" value=\"amber-river-stone\"/>\r\n</Attributes>\r\n");
+            WriteAttrs(dir, " <Attr name=\"GameTelemetryPassphrase\" value=\"amber-river-stone\"/>\r\n");
             Assert.Equal("amber-river-stone", TelemetrySetup.FindPassphrase(dir));
             File.WriteAllText(Path.Combine(dir, "USER.cfg"), "server.game.telemetry.passphrase = from-cfg\r\n");
             Assert.Equal("from-cfg", TelemetrySetup.FindPassphrase(dir));

@@ -51,17 +51,16 @@ Details: `src/ScTelemetrie.Web/Setup/SetupCommand.cs`.
 
 ## Preparing Star Citizen
 
-Starmetry turns telemetry on by itself (Settings → Basic). It writes these keys to
-`<channel>\USER.cfg` (5.0 PTU):
+Starmetry never changes game files: the Star Citizen Developer Terms (§4) forbid changing game files
+directly. It only reads `<channel>\USER.cfg` and the game profile
+`<channel>\user\client\0\Profiles\default\attributes.xml` and shows what is still off (Settings → Basic).
 
-```
-server.game.telemetry.enabled = 1
-server.game.telemetry.trigger.actions.enabled = 1
-grpc.client.server.port = 2942
-```
+- 5.0: the player turns on **Game Telemetry** and **Game Telemetry Actions** in the game under
+  Options › Comms, FOIP, VR & Head Tracking. The game makes a passphrase and saves it in the profile
+  (`GameTelemetryPassphrase`); Starmetry reads it from there. A key in `USER.cfg` wins over the profile.
+- 4.x (LIVE/HOTFIX): the player adds `grpc.client.server.enabled = 1` and
+  `grpc.client.server.address = 127.0.0.1:2942` to `USER.cfg` himself.
 
-For 5.0 it also sets attributes in `<channel>\user\client\0\Profiles\default\attributes.xml`;
-4.x (LIVE/HOTFIX) uses `grpc.client.server.enabled` and `grpc.client.server.address` instead.
 See `src/ScTelemetrie.Core/Channels/TelemetrySetup.cs`.
 
 The stream only starts once the character has spawned.

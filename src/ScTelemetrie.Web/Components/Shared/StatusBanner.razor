@@ -14,10 +14,10 @@
                     <span>Star Citizen is not running right now.</span><br />
                 }
                 Target: <code>@Hub.Endpoint</code> (port from @Hub.PortSource). The stream only starts once the character has spawned.
-                @if (TelemetrySetup.Check(Hub.Channel) is { CfgMissing.Count: > 0 } check)
+                @if (TelemetrySetup.Check(Hub.Channel) is { Missing.Count: > 0 } check)
                 {
                     <br />
-                    <span>Telemetry is not fully set up in <code>@(Hub.Channel.Name)\USER.cfg</code> (@string.Join(", ", check.CfgMissing)). Open Settings → Connection to the game and turn it on, then restart the game.</span>
+                    <span>Telemetry is not fully turned on in the game (@string.Join(", ", check.Missing)). See Settings → Connection to the game.</span>
                 }
             </div>
         }

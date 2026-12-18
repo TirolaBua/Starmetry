@@ -59,15 +59,20 @@
                 <dt>Change</dt><dd>@(c.Manifest?.ChangeNum ?? "–")</dd>
                 <dt>Build</dt><dd>@(c.Manifest is { } m ? $"{m.BuildDate} {m.BuildTime}" : "–")</dd>
                 <dt>exe</dt><dd>@c.ExeLastWriteUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm") · @((c.ExeSize / 1048576.0).ToString("0")) MB</dd>
-                <dt>USER.cfg</dt>
+                <dt>Telemetry</dt>
                 <dd>
-                    @if (!cfg.Exists)
+                    @{ var setup = TelemetrySetup.Check(c); }
+                    @if (setup.Error is not null)
                     {
-                        <span class="warn">missing</span>
+                        <span class="warn">error: @setup.Error</span>
+                    }
+                    else if (setup.Ok)
+                    {
+                        <span>on · Port @(cfg.Port?.ToString() ?? "–")</span>
                     }
                     else
                     {
-                        <span>Telemetry @(cfg.TelemetryOn ? "on" : "off") · Actions @(cfg.IsOn(UserCfg.TriggerActionsEnabled) ? "on" : "off") · Port @(cfg.Port?.ToString() ?? "–")</span>
+                        <span class="warn">off</span> <span class="muted small">(@string.Join(", ", setup.Missing))</span>
                     }
                 </dd>
                 <dt>Schema</dt>

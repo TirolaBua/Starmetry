@@ -58,13 +58,15 @@
         }
 </section>
 
-@* ---------- Step 2: turn on telemetry in the game ---------- *@
+@* ---------- Step 2: telemetry turned on in the game? (read only – Starmetry never changes game files) ---------- *@
 @{
     var results = rootOk ? channels.Select(c => (Channel: c, Result: TelemetrySetup.Check(c))).ToList() : [];
     var allOk = rootOk && results.All(r => r.Result.Ok);
+    var need5 = results.Any(r => !r.Result.Ok && r.Result.Telemetry5);
+    var need4 = results.Where(r => !r.Result.Ok && !r.Result.Telemetry5).Select(r => r.Channel).ToList();
 }
 <section class="setup-step @(allOk ? "done" : "") @(rootOk ? "" : "disabled")">
-    <h2><span class="step-mark">@(allOk ? "✓" : "2")</span> Enable telemetry in the game</h2>
+    <h2><span class="step-mark">@(allOk ? "✓" : "2")</span> Turn on telemetry in the game</h2>
     @if (!rootOk)
     {
         <p class="muted">First choose the Star Citizen folder.</p>
@@ -74,7 +76,6 @@
         <table class="grid setup-table">
             @foreach (var (c, r) in results)
             {
-                var needsAttr = TelemetrySetup.AttributeKeysFor(c).Count > 0;
                 <tr>
                     <td>@c.Name</td>
                     <td class="muted small">@(c.Manifest?.Branch ?? "")</td>
@@ -85,41 +86,42 @@
                         }
                         else if (r.Ok)
                         {
-                            <span class="ok">✓ enabled</span>
-                            @if (needsAttr && !r.AttributesExists)
-                            {
-                                <span class="muted small"> – start this channel once, then come back here</span>
-                            }
+                            <span class="ok">✓ on</span>
                         }
                         else
                         {
-                            <span class="warn">not enabled</span>
-                            <span class="muted small">(@string.Join(", ", r.CfgMissing.Concat(r.AttributesMissing)))</span>
+                            <span class="warn">off</span>
+                            <span class="muted small">(@string.Join(", ", r.Missing))</span>
                         }
                     </td>
                 </tr>
             }
         </table>
 
+        @if (need5)
+        {
+            <p>In Star Citizen, open <strong>@TelemetrySetup.OptionsPath</strong> and scroll to the end of the list:</p>
+            <ol class="small">
+                <li>Set <strong>@TelemetrySetup.OptionTelemetry</strong> to <strong>Yes</strong>.</li>
+                <li>Set <strong>@TelemetrySetup.OptionActions</strong> to <strong>Yes</strong> – otherwise the buttons cannot send actions to the game.</li>
+            </ol>
+            <p class="muted small">
+                The game then makes a passphrase and saves it in your game profile; Starmetry reads it from there.
+                If the status here does not change, exit the game once – it saves the profile when it exits.
+            </p>
+        }
+        @if (need4.Count > 0)
+        {
+            <p>@string.Join(", ", need4.Select(c => c.Name)) (Star Citizen 4.x): add these lines to <code>USER.cfg</code> in the channel folder yourself, then restart the game:</p>
+            <pre class="small">@string.Join("\n", TelemetrySetup.ManualCfgLines4x)</pre>
+        }
         @if (!allOk)
         {
-            @if (gameRunning)
-            {
-                <p class="warn">Star Citizen is running. Close the game first – it may overwrite its settings when it exits.</p>
-            }
             <div class="row">
-                <button class="btn primary" disabled="@gameRunning" @onclick="Enable">Enable telemetry</button>
-                <button class="btn small" @onclick="RefreshGame">Check again</button>
+                <button class="btn small" @onclick="CheckAgain">Check again</button>
             </div>
         }
-        else if (justEnabled)
-        {
-            <p class="ok">Done. Start Star Citizen – the app connects as soon as you are in the game.</p>
-        }
-        <p class="muted small">
-            Changes only the needed lines in <code>USER.cfg</code> and <code>attributes.xml</code> of each channel.
-            Before the first change a backup is kept next to the file (<code>.bak</code>).
-        </p>
+        <p class="muted small">Starmetry only reads the game's settings and never changes game files.</p>
     }
 </section>
 
@@ -132,15 +134,12 @@
     private string? manualMessage;
     private bool changing;
     private bool searching;
-    private bool gameRunning;
-    private bool justEnabled;
     private IReadOnlyList<ScRootCandidate>? candidates;
     private CancellationTokenSource? _cts;
 
     protected override void OnInitialized()
     {
         root = Store.Current.ScRoot;
-        gameRunning = RunningGame.IsAnyRunning();
         if (IsLocal && ChannelScanner.Scan(root).Count == 0) _ = SearchAsync(autoApply: true);
     }
 
@@ -195,16 +194,10 @@
         Use(r);
     }
 
-    private void RefreshGame() => gameRunning = RunningGame.IsAnyRunning();
-
-    private void Enable()
+    private void CheckAgain()
     {
-        if (!IsLocal) return; // only on the gaming PC
-        RefreshGame();
-        if (gameRunning) return;
-        foreach (var c in ChannelScanner.Scan(root)) TelemetrySetup.Enable(c);
-        justEnabled = true;
         Hub.Rescan();
+        Hub.Restart(); // reconnect with the passphrase read again
     }
 
     public void Dispose() => _cts?.Cancel();
