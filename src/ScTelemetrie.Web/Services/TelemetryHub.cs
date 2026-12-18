@@ -91,6 +91,12 @@ public sealed class TelemetryHub : BackgroundService
     public bool AutoChannel => _settings.Current.AutoChannel;
 
     public IReadOnlyList<TriggerableAction> Actions { get; private set; } = [];
+
+    /// <summary>
+    /// Last command per door button (key → true = open/unlocked), shared by all devices.
+    /// Used where the game sends no state (ports). Lost on restart.
+    /// </summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, bool> LastCommanded { get; } = new();
     public string ActionsMessage { get; private set; } = "";
 
     /// <summary>Increases with every change; pages compare it in their timer.</summary>

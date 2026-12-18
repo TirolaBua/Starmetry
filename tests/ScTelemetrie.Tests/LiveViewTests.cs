@@ -176,10 +176,41 @@ public class LiveCatalogTests
     }
 
     [Fact]
-    public void SixDoorButtons()
+    public void ThreeDoorButtonsBlueMeansOpenOrUnlocked()
     {
-        Assert.Equal(["Open doors", "Close doors", "Lock doors", "Unlock doors", "Lock ports", "Unlock ports"],
-            UiCatalog.DoorActions.Select(d => d.Label));
+        Assert.Equal(["doors", "doorlocks", "portlocks"], UiCatalog.DoorToggles.Select(d => d.Key));
+        var doors = UiCatalog.DoorToggles[0];
+        Assert.Equal("v_open_all_doors", doors.BlueAction);
+        Assert.Equal("v_close_all_doors", doors.GreyAction);
+        Assert.EndsWith(doors.BlueSuffix!, "DOOR_OPEN_STATE_OPENED");
+        Assert.EndsWith(UiCatalog.DoorToggles[1].BlueSuffix!, "DOOR_LOCK_STATE_UNLOCKED");
+        Assert.Null(UiCatalog.DoorToggles[2].StatePath); // no field for ports
+    }
+
+    [Fact]
+    public void EtaAlwaysTwoDigits()
+    {
+        Assert.Equal("02:05", UiCatalog.FormatEtaMmSs(125));
+        Assert.Equal("00:01", UiCatalog.FormatEtaMmSs(0.4));
+        Assert.Equal("00:00", UiCatalog.FormatEtaMmSs(0));
+        Assert.Null(UiCatalog.FormatEtaMmSs(null));
+        Assert.Null(UiCatalog.FormatEtaMmSs(3.4e38));
+        Assert.Equal(["Grav. comp.", "Wind\ncompensation", "Speed limiter"], UiCatalog.IfcsToggles.Select(t => t.Label));
+        Assert.Equal(["Lag pips", "Fading pips", "Single pips"], UiCatalog.PipToggles.Select(t => t.Label));
+        Assert.Contains("doorlocks", UiCatalog.HiddenDoorKeys);
+        Assert.DoesNotContain(UiCatalog.PowerIndicators, t => t.Label == "Quantum");
+    }
+
+    [Fact]
+    public void OperatorModesMatchEnum()
+    {
+        Assert.Equal(["Guns", "Missile", "Scan", "Mining", "Salvage", "Refuel"], UiCatalog.OperatorModes.Select(m => m.Label));
+        Assert.All(UiCatalog.OperatorModes.Select(m => m.Action).OfType<string>(), a => Assert.StartsWith("v_set_", a));
+        Assert.Null(UiCatalog.OperatorModes.Single(m => m.Label == "Missile").Action);
+        Assert.Contains(UiCatalog.OperatorModes, m => m.Action == "v_set_guns_mode" && m.ModeSuffix == "_COMBAT");
+        Assert.Equal(6, UiCatalog.MiningActions.Count);
+        Assert.Equal(16, UiCatalog.SalvageActions.Count);
+        Assert.True(UiCatalog.IsDangerous("v_jettison_volatile_cargo"));
     }
 
     [Fact]
@@ -189,7 +220,7 @@ public class LiveCatalogTests
         Assert.Equal(["veh.health", "veh.shields", "veh.h2", "veh.qt"], panel);
     }
 
-    // [verified] excerpt of the game's action list (recording, PTU 13248297)
+    // [verified] excerpt of the game's action list (recording PTU 13248297; from v_weapon_* on: actions.json PTU 13461600)
     private static readonly string[] KnownActions =
     [
         "v_power_set_on", "v_power_set_off", "v_power_toggle",
@@ -204,6 +235,31 @@ public class LiveCatalogTests
         "v_lights", "v_lights_on", "v_lights_off",
         "v_ifcs_vector_decoupling_toggle", "v_ifcs_vector_decoupling_on", "v_ifcs_vector_decoupling_off",
         "v_vtol_toggle", "v_vtol_on", "v_vtol_off",
+        "v_weapon_gimbals_state_set_locked", "v_weapon_gimbals_state_set_unlocked", "v_weapon_gimbals_state_toggle",
+        "v_weapon_staggered_fire_off", "v_weapon_staggered_fire_on", "v_weapon_staggered_fire_toggle",
+        "v_target_hail", "v_operator_mode_cycle_back", "v_operator_mode_cycle_forward",
+        "v_set_flight_mode", "v_set_guns_mode", "v_set_mining_mode", "v_set_quantum_mode", "v_set_refuel_mode",
+        "v_set_salvage_mode", "v_set_scan_mode",
+        "v_master_mode_cycle", "v_master_mode_set_nav", "v_master_mode_set_scm",
+        "v_weapon_pip_combination_type_set_combined_weapon_group", "v_weapon_pip_combination_type_set_single",
+        "v_weapon_pip_combination_type_toggle", "v_weapon_pip_fade_off", "v_weapon_pip_fade_on", "v_weapon_pip_fade_toggle",
+        "v_weapon_pip_prec_line_off", "v_weapon_pip_prec_line_on", "v_weapon_pip_prec_line_toggle",
+        "v_weapon_pip_set_lag", "v_weapon_pip_set_lead", "v_weapon_pip_toggle_lead_lag",
+        "v_weapon_ui_scale_off", "v_weapon_ui_scale_on", "v_weapon_ui_scale_toggle",
+        "v_flight_advanced_hud_off", "v_flight_advanced_hud_on", "v_flight_advanced_hud_toggle",
+        "v_ifcs_command_off", "v_ifcs_command_on", "v_ifcs_command_toggle", "v_ifcs_core_off", "v_ifcs_core_on", "v_ifcs_core_toggle",
+        "v_ifcs_gravity_compensation_off", "v_ifcs_gravity_compensation_on", "v_ifcs_gravity_compensation_toggle",
+        "v_ifcs_proximity_assist_off", "v_ifcs_proximity_assist_on", "v_ifcs_proximity_assist_toggle", "v_ifcs_reset_gmeter_max",
+        "v_ifcs_speed_limiter_off", "v_ifcs_speed_limiter_on", "v_ifcs_speed_limiter_toggle", "v_ifcs_speed_limiter_down",
+        "v_ifcs_speed_limiter_up", "v_ifcs_stability_off", "v_ifcs_stability_on", "v_ifcs_stability_toggle",
+        "v_ifcs_wind_compensation_off", "v_ifcs_wind_compensation_on", "v_ifcs_wind_compensation_toggle", "v_ifcs_throttle_swap_mode",
+        "v_toggle_mining_laser_type", "v_mining_use_consumable1", "v_mining_use_consumable2", "v_mining_use_consumable3",
+        "v_mining_use_permanent_modifier", "v_jettison_volatile_cargo",
+        "v_salvage_toggle_gimbal_mode", "v_salvage_reset_gimbal", "v_salvage_increase_beam_spacing",
+        "v_salvage_decrease_beam_spacing", "v_salvage_toggle_beam_spacing_axis", "v_salvage_focus_all_heads",
+        "v_salvage_focus_left", "v_salvage_focus_right", "v_salvage_focus_fracture", "v_salvage_focus_disintegrate",
+        "v_salvage_cycle_modifiers_focused", "v_salvage_cycle_modifiers_left", "v_salvage_cycle_modifiers_right",
+        "v_salvage_cycle_modifiers_structural", "tractor_beam_vehicle_increase_distance", "tractor_beam_vehicle_decrease_distance",
         "emote_agree", "emote_angry", "emote_atease", "emote_attention", "emote_blah", "emote_bored", "emote_bow",
         "emote_burp", "emote_cheer", "emote_chicken", "emote_clap", "emote_come", "emote_cry", "emote_dance",
         "emote_disagree", "emote_failure", "emote_flex", "emote_flirt", "emote_gasp", "emote_gloat", "emote_greet",
@@ -216,7 +272,21 @@ public class LiveCatalogTests
     {
         Assert.All(UiCatalog.PowerIndicators, t => Assert.Empty(t.AllActions()));
         var used = UiCatalog.PowerSwitches.Concat(UiCatalog.AssistToggles).SelectMany(t => t.AllActions())
-            .Concat(UiCatalog.DoorActions.Select(d => d.Action))
+            .Concat(UiCatalog.DoorToggles.SelectMany(d => new[] { d.BlueAction, d.GreyAction }))
+            .Append(UiCatalog.TargetHailAction)
+            .Append(UiCatalog.OperatorModeBackAction)
+            .Append(UiCatalog.OperatorModeForwardAction)
+            .Concat(UiCatalog.OperatorModes.Select(m => m.Action).OfType<string>())
+            .Concat(UiCatalog.MiningActions.Select(m => m.Action))
+            .Concat(UiCatalog.NavMode.AllActions())
+            .Concat(UiCatalog.PipToggles.SelectMany(t => t.AllActions()))
+            .Concat(UiCatalog.MagnifiedUi.AllActions())
+            .Concat(UiCatalog.PrecisionLines.AllActions())
+            .Concat(UiCatalog.IfcsToggles.SelectMany(t => t.AllActions()))
+            .Concat(UiCatalog.AdvancedHud.AllActions())
+            .Append(UiCatalog.SpeedLimiterDownAction).Append(UiCatalog.SpeedLimiterUpAction)
+            .Concat(UiCatalog.CruiseMode.AllActions())
+            .Concat(UiCatalog.SalvageActions.Select(m => m.Action))
             .Append(UiCatalog.FlightReadyAction)
             .Concat(UiCatalog.Lights.AllActions())
             .Append(UiCatalog.GearToggleAction)
@@ -244,7 +314,10 @@ public class LiveCatalogTests
         Assert.Equal("v_power_set_on", power.ActionFor(false));
         Assert.Equal("v_power_toggle", power.ActionFor(null));
         var gimbal = UiCatalog.AssistToggles.Single(t => t.Label == "Gimbal lock");
-        Assert.Null(gimbal.ActionFor(true));
+        Assert.Equal("v_weapon_gimbals_state_set_unlocked", gimbal.ActionFor(true));
+        Assert.Equal("v_weapon_staggered_fire_on", UiCatalog.StaggeredFire.ActionFor(false));
+        Assert.Equal("Gimbal\nlocked", gimbal.LabelFor(true));
+        Assert.Equal("Gimbal\nunlocked", gimbal.LabelFor(false));
         Assert.DoesNotContain(UiCatalog.AssistToggles, t => t.Label == "Cruise");
         Assert.Equal(["Gimbal lock", "Decoupled", "VTOL"], new[] { UiCatalog.GimbalLock, UiCatalog.Decoupled, UiCatalog.Vtol }.Select(t => t.Label));
         Assert.DoesNotContain(UiCatalog.AssistToggles, t => t.Label is "G-Safe" or "ESP");

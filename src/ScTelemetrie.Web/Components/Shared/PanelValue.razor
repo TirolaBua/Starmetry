@@ -1,4 +1,4 @@
-@* One row in the vertical frame: icon + value in %. The icons are own, simple SVGs. *@
+﻿@* One row in the vertical frame: icon + value in %. The icons are own, simple SVGs. *@
 <div class="prow @Level @(IsNumber ? "pnum" : "")" title="@Def.Label">
     <span class="picon icon-@Def.Id.Replace('.', '-')" aria-label="@Def.Label">
         @switch (Def.Id)
@@ -65,7 +65,7 @@
         }
         else
         {
-            <span class="muted small">@(Def.MissingText is not null && HasData ? "n/a" : "—")</span>
+            <span class="muted small">@(Def.MissingText is not null && HasData ? Def.MissingText : "—")</span>
         }
     </span>
 </div>

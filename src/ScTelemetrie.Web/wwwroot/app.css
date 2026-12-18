@@ -253,7 +253,8 @@ dd { margin: 0; }
 .sw.emote { min-height: 0; height: 3.04rem; }
 
 /* Ship: columns [values] [power] [doors] [assists] */
-.ship-layout { display: grid; grid-template-columns: max-content 8.7rem max-content max-content max-content minmax(0, 1fr) max-content; gap: 1rem; align-items: start; } /* 7 columns */
+/* All columns as wide as their content, the free width spread evenly between them → equal gaps (Alu, 18.12.) */
+.ship-layout { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; justify-content: space-between; column-gap: .5rem; row-gap: .6rem; align-items: start; }
 .door-col { display: flex; flex-direction: column; gap: .6rem; }
 .ship-left { display: flex; flex-direction: column; gap: .6rem; }
 .ship-left .panel { min-width: 8.4rem; }
@@ -452,25 +453,23 @@ input, textarea, select { -webkit-user-select: text; user-select: text; }
    The last row (1fr) takes up the height of the long columns so the frames in column 3 sit close together. */
 @media (max-width: 1000px) {
     .ship-layout {
-        grid-template-columns: max-content 8.7rem max-content max-content;
-        grid-template-rows: auto auto auto 1fr;
+        grid-auto-flow: row;
+        grid-template-columns: max-content 8.7rem max-content max-content max-content;
+        grid-template-rows: auto auto 1fr;
         grid-template-areas:
-            "left power turret doors"
-            "left power requests doors"
-            "left power flight doors"
-            "left power info doors";
+            "left power requests ifcs doors"
+            "left power requests ifcs info"
+            "left power gimbal turret info";
         row-gap: .6rem;
     }
     .ship-layout > .ship-left { grid-area: left; }
     .ship-layout > .power-col { grid-area: power; }
     .ship-layout > .col-turret { grid-area: turret; }
+    .ship-layout > .col-gimbal { grid-area: gimbal; }
     .ship-layout > .col-requests { grid-area: requests; }
-    .ship-layout > .col-flight { grid-area: flight; }
+    .ship-layout > .col-ifcs { grid-area: ifcs; }
     .ship-layout > .col-info { grid-area: info; }
-    .ship-layout > .door-col {
-        grid-area: doors; width: 10.5rem; gap: .5rem; padding: .5rem;
-        border: 1px solid var(--line); border-radius: .7rem; background: var(--panel);
-    }
+    .ship-layout > .door-col { grid-area: doors; } /* frame: .assist-frame inside (also in landscape) */
     .door-col .sw.door { height: 4.6rem; min-height: 4.6rem; } /* same size as VTOL */
 }
 
@@ -659,3 +658,78 @@ main:has(.subtabs) { -webkit-user-select: text; user-select: text; -webkit-touch
 
 /* Ship, landscape: frame of column 5 only as wide as its content */
 .ship-layout > .col-info { justify-self: start; }
+
+/* 18.12.: CrimeStat below the HP frame – 0 neutral, 1–2 yellow, 3–5 red */
+.panel.pbox.crimestat.cs-low { border-color: #e3b341; color: #e3b341; }
+.panel.pbox.crimestat.cs-high { border-color: var(--bad); background: #6b2b2b; }
+.panel.pbox.crimestat.cs-high small { color: inherit; }
+
+/* Frame heading (operator mode, mining, salvage) */
+.frame-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .05rem; font-size: .98rem; line-height: 1.15; }
+.frame-head small { font-size: .72rem; }
+
+/* Operator mode: ◀ ▶ side by side, each half as wide */
+.opmode-cycle { display: flex; gap: .5rem; }
+.ship-layout .opmode-cycle .sw.cycle { width: 4.1rem; justify-content: center; }
+.ship-layout .sw.mode { justify-content: center; }
+.ship-layout .work-frame .sw { justify-content: center; text-align: center; }
+
+/* Salvage: two columns of buttons */
+.work-grid { display: grid; grid-template-columns: repeat(2, 8.7rem); gap: .5rem; }
+
+/* Door button whose state is only the last command (no state from the game) */
+.sw.assumed { border-style: dashed; }
+
+/* Requests/flight frames only as wide as their buttons (portrait with the wide salvage frame) */
+.ship-layout > .col-requests { justify-self: start; }
+
+/* Quantum (state + ETA) as a box above the ship frame in the left column */
+.panel.pbox.qbox .qstate { font-size: 1.05rem; line-height: 1.2; }
+.panel.pbox.qbox .info-sub { font-size: .85rem; color: var(--accent); font-variant-numeric: tabular-nums; }
+.panel.pbox.qbox.unknown .qstate { color: var(--muted); }
+
+/* Server fps in the header next to the full-screen button */
+.topbar .srvfps { font-size: .85rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Landscape: turret/mining/salvage column only as wide as its content */
+.ship-layout > .col-turret { justify-self: start; }
+
+/* Labels with a line break (\n), e.g. "Gimbal\nlocked" */
+.ship-layout .sw .sw-label { white-space: pre-line; }
+
+/* Quantum ETA large, mm:ss */
+.panel.pbox.qbox .qeta { font-size: 1.45rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+
+/* IFCS frame: lower buttons so 13 rows fit */
+.ship-layout .ifcs .sw { height: 2.75rem; min-height: 2.75rem; }
+.ship-layout .ifcs .sw:not(.cycle) { justify-content: center; text-align: center; }
+/* hold buttons: no scrolling/selection while held */
+.sw.hold { touch-action: none; -webkit-user-select: none; user-select: none; }
+
+/* Portrait: mining/salvage frame in its own row across the full width (too wide next to the other columns) */
+@media (max-width: 1000px) {
+    .ship-layout > .col-work { grid-area: auto; grid-column: 1 / -1; grid-row: 4; }
+    .ship-layout .col-work .work-grid { grid-template-columns: repeat(4, 8.7rem); }
+}
+
+/* Quantum box: fixed size so nothing jumps (Alu, 18.12.) – content from the top */
+.ship-left .panel.pbox.qbox { height: 6.6rem; box-sizing: border-box; justify-content: flex-start; overflow: hidden; }
+.ship-left .panel.pbox.qbox .qeta { font-size: 1.6rem; }
+
+/* Disabled switches (pips in NAV) */
+.ship-layout .sw:disabled { opacity: .35; cursor: default; }
+.ship-left .panel.pbox.qbox { gap: .1rem; }
+
+/* Quantum box: "quantum" at the top, the time at the bottom, same distance to the frame edge (Alu, 18.12.) */
+.ship-left .panel.pbox.qbox { justify-content: space-between; }
+.ship-left .panel.pbox.qbox .qeta-label { font-size: .95rem; margin-top: auto; }
+.ship-left .panel.pbox.qbox .qeta { line-height: 1; }
+
+/* Power column: the read-only frame (life support, sensors, coolers) is wider than the buttons */
+.ship-layout > .power-col { width: auto; }
+.power-col .assist-frame.readonly { margin-top: .1rem; }
+@media (max-width: 1000px) {
+    .ship-layout { grid-template-columns: max-content max-content max-content max-content max-content; }
+}
+.power-col .assist-frame.readonly { padding: .3rem; }
+.ship-layout .power-col .assist-frame.readonly .sw { width: calc(8.7rem - .6rem - 2px); }

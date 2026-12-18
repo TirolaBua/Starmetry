@@ -1,7 +1,7 @@
-@* Button with a state colour. Without an action (the game offers none): looks like a normal button, a tap does nothing. *@
+﻿@* Button with a state colour. Without an action (the game offers none): looks like a normal button, a tap does nothing. *@
 @if (Action is null)
 {
-    <button type="button" class="sw @(Row ? "sw-row" : "") @(Tall ? "tall" : "") indicator @StateClass" title="@Label">
+    <button type="button" class="sw @(Row ? "sw-row" : "") @(Tall ? "tall" : "") indicator @StateClass" title="@Label" disabled="@(!Enabled)">
         @if (IconKind is not null) { <PowerIcon Kind="@IconKind" /> }
         <span class="sw-label">@Label</span>
         @if (ShowState) { <span class="sw-state">@StateText</span> }

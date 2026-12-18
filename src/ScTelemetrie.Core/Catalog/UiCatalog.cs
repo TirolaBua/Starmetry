@@ -72,8 +72,22 @@ public enum GearState
 /// <summary>Emote group for on foot/EVA.</summary>
 public sealed record EmoteGroup(string Label, IReadOnlyList<string> Actions);
 
-/// <summary>Group action with an optional state. "Active" = value equals ActiveValue (enum name ends with it).</summary>
-public sealed record DoorDef(string Label, string Action, string? StatePath, string? ActiveValue, string ActiveText, string InactiveText);
+/// <summary>
+/// Doors/ports as one button each. Blue = open/unlocked (value ends with BlueSuffix), grey = closed/locked.
+/// A tap sends the opposite: blue → GreyAction, grey → BlueAction. Without a state from the game
+/// (ports: no field) the last command sent by Starmetry is shown (see TelemetryHub.LastCommanded).
+/// </summary>
+public sealed record DoorToggleDef(
+    string Key, string? StatePath, string? BlueSuffix,
+    string BlueAction, string GreyAction,
+    string BlueLabel, string GreyLabel,
+    string BlueIcon, string GreyIcon);
+
+/// <summary>Operator mode button: action and the enum value it stands for (ActorOperatorMode suffix). Action null = display only.</summary>
+public sealed record OperatorModeDef(string Label, string? Action, string ModeSuffix);
+
+/// <summary>Plain action button with a short label (mining, salvage).</summary>
+public sealed record ActionButtonDef(string Label, string Action);
 
 public enum TileScope
 {
@@ -144,9 +158,9 @@ public static class UiCatalog
         new("veh.health", "Ship", "Hull", "vehicle.state.health", TileKind.Percent, Scope: TileScope.ShipPanel),
         new("veh.shields", "Ship", "Shields", "vehicle.state.shields.level", TileKind.Percent, Scope: TileScope.ShipPanel),
         new("veh.h2", "Ship", "H2", "vehicle.state.flight.instruments.hydrogen_fuel", TileKind.Percent, Scope: TileScope.ShipPanel),
-        // [verified, recording] quantum_fuel never arrives (0 of 9,895 vehicle frames)
+        // [verified: Alu in game, PTU 13461600] quantum_fuel only arrives while the quantum drive is on
         new("veh.qt", "Ship", "QT", "vehicle.state.flight.instruments.quantum_fuel", TileKind.Percent,
-            MissingText: "not sent by game", Scope: TileScope.ShipPanel),
+            MissingText: "off", Scope: TileScope.ShipPanel),
 
         // On foot / EVA – one row
         new("actor.breathable", "Environment", "Breathable", "actor.environment.breathable_atmosphere", TileKind.Flag, Scope: TileScope.OnFoot,
@@ -201,8 +215,7 @@ public static class UiCatalog
     /// </summary>
     public static readonly IReadOnlyList<ToggleDef> PowerIndicators =
     [
-        // [verified: VehiclePowerState in LIVE 13220821 and PTU 13248297] no field for the quantum drive → state always unknown (dashed)
-        new("Quantum", null, Icon: "quantum"),
+        // Quantum removed (Alu, 18.12.): no field and no action for the quantum drive [verified: schema, action list PTU 13461600]
         new("Life support", "vehicle.state.power.life_support", TrueText: "on · view only", FalseText: "off · view only", Icon: "lifesupport"),
         new("Sensors", "vehicle.state.power.sensors", TrueText: "on · view only", FalseText: "off · view only", Icon: "sensors"),
         // [verified: recording 20261127-191302-LIVE, Liberator with 2 coolers] one field for all coolers
@@ -215,14 +228,20 @@ public static class UiCatalog
 
     /// <summary>
     /// Flight assists and other ship toggles.
-    /// [verified: action list PTU 13248297] there is no action for gimbal lock (or cruise, removed) – display only.
+    /// [verified: action list PTU 13461600] gimbal lock and staggered fire have actions now; cruise still has none.
     /// </summary>
     public static readonly IReadOnlyList<ToggleDef> AssistToggles =
     [
         // G-Safe and ESP removed
         // locked = dark grey, unlocked = green
-        new("Gimbal lock", "weapons.settings.gimbals_locked",
-            TrueClass: "off", FalseClass: "on", TrueText: "view only", FalseText: "view only", Icon: "crosshair"),
+        new("Gimbal lock", "weapons.settings.gimbals_locked", "v_weapon_gimbals_state_toggle",
+            "v_weapon_gimbals_state_set_locked", "v_weapon_gimbals_state_set_unlocked",
+            TrueClass: "off", FalseClass: "on", Icon: "crosshair",
+            // two lines (Alu, 18.12.); [verified: recording 20261218-153503-PTU] locked = true, unlocked = field missing
+            LabelTrue: "Gimbal\nlocked", LabelFalse: "Gimbal\nunlocked"),
+        // [verified: schema WeaponsSettings.staggered_fire, action list PTU 13461600] on = green
+        new("Staggered fire", "weapons.settings.staggered_fire", "v_weapon_staggered_fire_toggle",
+            "v_weapon_staggered_fire_on", "v_weapon_staggered_fire_off", Icon: "staggered"),
         // [verified on the tablet] the display was inverted: ifcs_coupled.active = true means "coupled" here.
         // This contradicts an earlier reading of a recording – the observation in game wins.
         // [verified on /actions] toggle and on/off both switch in game. With on/off the Live button stayed
@@ -235,8 +254,81 @@ public static class UiCatalog
             TrueEnumSuffixes: ["_DEPLOYED", "_DEPLOYING"]),
     ];
 
-    /// <summary>Gimbal lock: its own frame below Turret 1–3.</summary>
+    /// <summary>NAV/SCM master mode, in the operator mode frame above Guns. [verified: action list PTU 13461600, VehicleMasterMode]</summary>
+    public static readonly ToggleDef NavMode = new("Nav mode", "vehicle.state.master_mode.mode", "v_master_mode_cycle",
+        "v_master_mode_set_nav", "v_master_mode_set_scm", TrueEnumSuffixes: ["_NAVIGATION"], Icon: "quantum",
+        LabelTrue: "NAV mode", LabelFalse: "SCM mode");
+
+    /// <summary>
+    /// Pip settings as three on/off buttons (Alu, 18.12.); only selectable in SCM – disabled in NAV.
+    /// [verified: WeaponsSettings use_lag_pips/use_single_pips/use_fading_pips, action list PTU 13461600]
+    /// </summary>
+    public static readonly IReadOnlyList<ToggleDef> PipToggles =
+    [
+        new("Lag pips", "weapons.settings.use_lag_pips", "v_weapon_pip_toggle_lead_lag", "v_weapon_pip_set_lag", "v_weapon_pip_set_lead"),
+        new("Fading pips", "weapons.settings.use_fading_pips", "v_weapon_pip_fade_toggle", "v_weapon_pip_fade_on", "v_weapon_pip_fade_off"),
+        new("Single pips", "weapons.settings.use_single_pips", "v_weapon_pip_combination_type_toggle",
+            "v_weapon_pip_combination_type_set_single", "v_weapon_pip_combination_type_set_combined_weapon_group"),
+    ];
+
+    /// <summary>Weapon UI switches in the gimbal frame. [verified: WeaponsSettings, action list PTU 13461600]</summary>
+    public static readonly ToggleDef MagnifiedUi = new("Magnified UI", "weapons.settings.magnified_ui",
+        "v_weapon_ui_scale_toggle", "v_weapon_ui_scale_on", "v_weapon_ui_scale_off");
+    public static readonly ToggleDef PrecisionLines = new("Precision lines", "weapons.settings.precision_lines",
+        "v_weapon_pip_prec_line_toggle", "v_weapon_pip_prec_line_on", "v_weapon_pip_prec_line_off");
+
+    /// <summary>
+    /// IFCS switches, own frame between ATC and operator mode (Alu, 18.12.). State = Availability.active.
+    /// [verified: VehicleFlightSettings, action list PTU 13461600] [assumption] each action switches its field.
+    /// </summary>
+    public static readonly IReadOnlyList<ToggleDef> IfcsToggles =
+    [
+        // G-Safe, ESP, Command, Core, Prox. assist, Stability removed (Alu, 18.12.)
+        new("Grav. comp.", "vehicle.state.flight.settings.ifcs_gravity_compensation.active", "v_ifcs_gravity_compensation_toggle",
+            "v_ifcs_gravity_compensation_on", "v_ifcs_gravity_compensation_off"),
+        new("Wind\ncompensation", "vehicle.state.flight.settings.ifcs_wind_compensation.active", "v_ifcs_wind_compensation_toggle",
+            "v_ifcs_wind_compensation_on", "v_ifcs_wind_compensation_off"),
+        new("Speed limiter", "vehicle.state.flight.settings.ifcs_speed_limiter.active", "v_ifcs_speed_limiter_toggle",
+            "v_ifcs_speed_limiter_on", "v_ifcs_speed_limiter_off"),
+    ];
+
+    /// <summary>
+    /// Cruise mode (Alu, 18.12.): throttle swap normal ↔ sticky. Grey = off, green = on.
+    /// [assumption] sticky throttle = cruise mode, state = ifcs_cruise_mode.active.
+    /// </summary>
+    public static readonly ToggleDef CruiseMode = new("Cruise mode", "vehicle.state.flight.settings.ifcs_cruise_mode.active",
+        "v_ifcs_throttle_swap_mode", Icon: "cruise");
+
+    /// <summary>Speed limiter down/up – holdable, hold_ms = how long the button was held.</summary>
+    public const string SpeedLimiterDownAction = "v_ifcs_speed_limiter_down";
+    public const string SpeedLimiterUpAction = "v_ifcs_speed_limiter_up";
+
+    /// <summary>Advanced HUD: state from advanced_hud_enabled_nav or _scm, depending on the master mode.</summary>
+    public static readonly ToggleDef AdvancedHud = new("Advanced HUD", null, "v_flight_advanced_hud_toggle",
+        "v_flight_advanced_hud_on", "v_flight_advanced_hud_off");
+    public const string AdvancedHudNavPath = "vehicle.state.flight.settings.advanced_hud_enabled_nav";
+    public const string AdvancedHudScmPath = "vehicle.state.flight.settings.advanced_hud_enabled_scm";
+
+    /// <summary>Quantum spool 0..1 (only while spooling). [verified: recording 20261218-153248-PTU]</summary>
+    public const string QuantumSpoolPath = "vehicle.state.quantum_travel.spool_ratio";
+
+    /// <summary>ETA as mm:ss, both always two digits: 125 s → "02:05". null without a value.</summary>
+    public static string? FormatEtaMmSs(double? seconds)
+    {
+        if (seconds is not { } s || IsNoValue(s) || s < 0) return null;
+        var total = (long)Math.Ceiling(s - 1e-9);
+        return $"{total / 60:00}:{total % 60:00}";
+    }
+
+    /// <summary>Operator mode buttons hidden for now (Alu, 18.12.): Missile has no action – show again when fixed.</summary>
+    public static readonly IReadOnlySet<string> HiddenOperatorModes = new HashSet<string> { "Missile" };
+
+    /// <summary>Door buttons hidden for now: door locks do nothing in PTU 13461600 (Alu, 18.12.) – show again when fixed.</summary>
+    public static readonly IReadOnlySet<string> HiddenDoorKeys = new HashSet<string> { "doorlocks" };
+
+    /// <summary>Gimbal lock and staggered fire: their own frame below Turret 1–3.</summary>
     public static ToggleDef GimbalLock => Assist("Gimbal lock");
+    public static ToggleDef StaggeredFire => Assist("Staggered fire");
 
     /// <summary>Decoupled and VTOL: at the top of the frame with Gear/Lights.</summary>
     public static ToggleDef Decoupled => Assist("Decoupled");
@@ -270,20 +362,20 @@ public static class UiCatalog
     }
 
     /// <summary>
-    /// Doors and ports: one button per direction instead of a toggle (toggles did not work in a test).
-    /// [verified: action list PTU 13248297] v_open/close_all_doors, v_lock/unlock_all_doors, v_lock/unlock_all_ports.
-    /// State: vehicle.state.doors.lock_state or .open_state (one value for the whole ship).
-    /// [verified, recording] in 10 min with a Fury/Liberator, doors never arrived – then "unknown".
-    /// The game sends no state for ports.
+    /// Doors, door locks, port locks: three buttons instead of six (Alu, 18.12.).
+    /// [verified: action list PTU 13461600] v_open/close_all_doors, v_lock/unlock_all_doors, v_lock/unlock_all_ports.
+    /// [verified: Alu on the tablet, PTU 5.0] open_state arrives (the old button showed "now closed" → "now open").
+    /// [verified: recording 20261218-154131-PTU] lock_state arrives but stays UNLOCKED – v_lock_all_doors returns OK and does nothing.
+    /// The schema has no field for ports → last command.
     /// </summary>
-    public static readonly IReadOnlyList<DoorDef> DoorActions =
+    public static readonly IReadOnlyList<DoorToggleDef> DoorToggles =
     [
-        new("Open doors", "v_open_all_doors", "vehicle.state.doors.open_state", "DOOR_OPEN_STATE_OPENED", "now open", "now closed"),
-        new("Close doors", "v_close_all_doors", "vehicle.state.doors.open_state", "DOOR_OPEN_STATE_OPENED", "now open", "now closed"),
-        new("Lock doors", "v_lock_all_doors", "vehicle.state.doors.lock_state", "DOOR_LOCK_STATE_LOCKED", "now locked", "now unlocked"),
-        new("Unlock doors", "v_unlock_all_doors", "vehicle.state.doors.lock_state", "DOOR_LOCK_STATE_LOCKED", "now locked", "now unlocked"),
-        new("Lock ports", "v_lock_all_ports", null, null, "", ""),
-        new("Unlock ports", "v_unlock_all_ports", null, null, "", ""),
+        new("doors", "vehicle.state.doors.open_state", "_OPENED", "v_open_all_doors", "v_close_all_doors",
+            "Doors open", "Doors closed", "door-open", "door-closed"),
+        new("doorlocks", "vehicle.state.doors.lock_state", "_UNLOCKED", "v_unlock_all_doors", "v_lock_all_doors",
+            "Doors unlocked", "Doors locked", "lock-open", "lock-closed"),
+        new("portlocks", null, null, "v_unlock_all_ports", "v_lock_all_ports",
+            "Ports unlocked", "Ports locked", "lock-open", "lock-closed"),
     ];
 
     /// <summary>
@@ -323,6 +415,59 @@ public static class UiCatalog
 
     /// <summary>ATC request: no state, flashes like Docking request. [verified: action list] v_atc_request.</summary>
     public const string AtcRequestAction = "v_atc_request";
+
+    /// <summary>Hail the selected target. [verified: action list PTU 13461600] v_target_hail.</summary>
+    public const string TargetHailAction = "v_target_hail";
+
+    /// <summary>CrimeStat 0–5 (uint32; proto3 omits 0). [verified: schema ActorState.crime_stat]</summary>
+    public const string CrimeStatPath = "actor.state.crime_stat";
+
+    /// <summary>Cycle through the operator modes. [verified: action list PTU 13461600]</summary>
+    public const string OperatorModeBackAction = "v_operator_mode_cycle_back";
+    public const string OperatorModeForwardAction = "v_operator_mode_cycle_forward";
+
+    /// <summary>
+    /// Set an operator mode directly. [verified: action list PTU 13461600, enum ActorOperatorMode]
+    /// [verified: recording 20261218-153503-PTU] v_set_guns_mode → COMBAT. [assumption] "scan" = SCANNING.
+    /// </summary>
+    // Flight and Quantum removed, Missile added after Guns (Alu, 18.12.).
+    // [verified: action list PTU 13461600] there is no v_set_missile_mode → Missile is display only.
+    public static readonly IReadOnlyList<OperatorModeDef> OperatorModes =
+    [
+        new("Guns", "v_set_guns_mode", "_COMBAT"),
+        new("Missile", null, "_MISSILE"),
+        new("Scan", "v_set_scan_mode", "_SCANNING"),
+        new("Mining", "v_set_mining_mode", "_MINING"),
+        new("Salvage", "v_set_salvage_mode", "_SALVAGE"),
+        new("Refuel", "v_set_refuel_mode", "_REFUEL"),
+    ];
+
+    /// <summary>Mining frame, shown while the operator mode is MINING. [verified: action list PTU 13461600, category spaceship_mining]</summary>
+    public static readonly IReadOnlyList<ActionButtonDef> MiningActions =
+    [
+        new("Laser type", "v_toggle_mining_laser_type"),
+        new("Module 1", "v_mining_use_consumable1"),
+        new("Module 2", "v_mining_use_consumable2"),
+        new("Module 3", "v_mining_use_consumable3"),
+        new("Perm. module", "v_mining_use_permanent_modifier"),
+        new("Jettison volatile", "v_jettison_volatile_cargo"),
+    ];
+
+    /// <summary>
+    /// Salvage frame, shown while the operator mode is SALVAGE, two columns (pairs side by side).
+    /// [verified: action list PTU 13461600, category spaceship_salvage]
+    /// </summary>
+    public static readonly IReadOnlyList<ActionButtonDef> SalvageActions =
+    [
+        new("Gimbal mode", "v_salvage_toggle_gimbal_mode"), new("Reset gimbal", "v_salvage_reset_gimbal"),
+        new("Spacing +", "v_salvage_increase_beam_spacing"), new("Spacing −", "v_salvage_decrease_beam_spacing"),
+        new("Spacing axis", "v_salvage_toggle_beam_spacing_axis"), new("Focus all", "v_salvage_focus_all_heads"),
+        new("Focus left", "v_salvage_focus_left"), new("Focus right", "v_salvage_focus_right"),
+        new("Focus fracture", "v_salvage_focus_fracture"), new("Focus disint.", "v_salvage_focus_disintegrate"),
+        new("Mod. focused", "v_salvage_cycle_modifiers_focused"), new("Mod. structural", "v_salvage_cycle_modifiers_structural"),
+        new("Mod. left", "v_salvage_cycle_modifiers_left"), new("Mod. right", "v_salvage_cycle_modifiers_right"),
+        new("Tractor +", "tractor_beam_vehicle_increase_distance"), new("Tractor −", "tractor_beam_vehicle_decrease_distance"),
+    ];
 
     // ---- Fields from PTU 13273298 on [verified: schema ptu-13273298 … ptu-13329268] ----
 
@@ -388,6 +533,8 @@ public static class UiCatalog
         "v_eject",
         "v_emergency_exit",
         "v_power_set_off",
+        // throws cargo out – cannot be undone
+        "v_jettison_volatile_cargo",
     ];
 
     public static bool IsDangerous(string actionName) =>

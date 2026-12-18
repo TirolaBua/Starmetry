@@ -1,4 +1,4 @@
-@page "/"
+﻿@page "/"
 @inherits LiveComponent
 @inject UiMessages Messages
 
@@ -35,7 +35,7 @@
 }
 else if (inShip)
 {
-    @* Ship: [values] [Flight ready + power] [Turret + Gimbal] [Decoupled/VTOL/Gear/Lights] [free] [Docking/ATC] [doors] *@
+    @* Ship: [values] [Flight ready + power] [ATC/Docking/Hail + Decoupled/VTOL/Gear/Lights] [operator mode] [Turret + Gimbal/Staggered | Mining | Salvage] [doors] *@
     var powerOff = State(UiCatalog.PowerSwitches[0].StatePath) == false;
     <div class="ship-layout">
         <aside class="ship-left">
@@ -44,6 +44,19 @@ else if (inShip)
                 {
                     <PanelValue Def="def" Hub="Hub" />
                 }
+            </div>
+            @CrimeStatBox()
+            @* Quantum: fixed size, no state text; spool % only before the jump, ETA as mm:ss (Alu, 18.12.) *@
+            @{ var qRaw = QuantumStateRaw; var traveling = qRaw?.EndsWith("_TRAVELING", StringComparison.Ordinal) == true;
+               var qEta = UiCatalog.FormatEtaMmSs(QuantumEta); var qSpool = traveling ? null : QuantumSpool; }
+            <div class="panel pbox qbox @(qRaw is null ? "unknown" : "")" title="@UiCatalog.QuantumStatePath">
+                <small class="muted">quantum</small>
+                @if (qSpool is not null)
+                {
+                    <span class="info-sub" title="@UiCatalog.QuantumSpoolPath">spool @qSpool %</span>
+                }
+                <small class="muted qeta-label">ETA</small>
+                <span class="qeta @(qEta is null ? "muted" : "")">@(qEta ?? "—")</span>
             </div>
             <div class="panel">
                 @foreach (var def in UiCatalog.Tiles.Where(t => t.Scope == TileScope.ShipPanel))
@@ -55,7 +68,6 @@ else if (inShip)
                     }
                 }
             </div>
-            @ServerFpsBox()
         </aside>
 
         <div class="stack power-col">
@@ -65,7 +77,7 @@ else if (inShip)
                     @onclick="FlightReadyAsync">
                 <span class="sw-label">Flight ready</span>
             </button>
-            @foreach (var sw in UiCatalog.PowerSwitches.Concat(UiCatalog.PowerIndicators))
+            @foreach (var sw in UiCatalog.PowerSwitches)
             {
                 // [verified] interface bug: weapons reports true although power is off.
                 // If power is off, everything is off.
@@ -75,31 +87,43 @@ else if (inShip)
                               Pending="IsPending(sw, st)" Enabled="true"
                               OnClick="a => ClickToggleAsync(sw, st, a)" />
             }
-        </div>
-
-        @* Next to the power buttons: remote turrets, below them Gimbal lock on its own *@
-        @* Classes col-*: portrait layout (app.css) *@
-        <div class="assist-col extra-col col-turret">
-            <div class="assist-frame">
-                @for (var i = 0; i < UiCatalog.RemoteTurretActions.Count; i++)
+            @* Life support, sensors, coolers: no action in the game → own frame "read only" (Alu, 18.12.) *@
+            <div class="assist-frame readonly">
+                <div class="frame-head"><small class="muted">read only</small></div>
+                @foreach (var sw in UiCatalog.PowerIndicators)
                 {
-                    var a = UiCatalog.RemoteTurretActions[i];
-                    var no = i + 1;
-                    <button class="sw turret" title="@a" @onclick="() => ClickAsync(a)">
-                        @* Turret icon before the label *@
-                        <span class="sw-head"><PowerIcon Kind="turret" /><span class="sw-label">Turret @no</span></span>
-                    </button>
+                    var st = !powerOff ? State(sw.StatePath) : false;
+                    <ToggleButton Def="sw" State="st" Row="true" Tall="true" ShowState="false" Armed="false"
+                                  Pending="false" Enabled="false" OnClick="_ => Task.CompletedTask" />
                 }
             </div>
-            <div class="assist-frame">
-                @AssistToggle(UiCatalog.GimbalLock)
-            </div>
         </div>
 
-        @* Right of the turrets: Decoupled, VTOL, gear, lights *@
-        <div class="assist-col extra-col col-flight">
+        @* Right of Flight ready: speed limiter, below it Gear/VTOL/Cruise/Coupled/Lights (Alu, 18.12.) *@
+        @* Classes col-*: portrait layout (app.css) *@
+        <div class="assist-col extra-col col-requests">
+            @* Speed limiter with − / +: holding repeats the action until released *@
+            <div class="assist-frame ifcs">
+                @AssistToggle(UiCatalog.IfcsToggles.Single(t => t.Label == "Speed limiter"))
+                <div class="opmode-cycle">
+                    <button class="sw cycle hold" title="@UiCatalog.SpeedLimiterDownAction (hold)"
+                            @onpointerdown="() => HoldStart(UiCatalog.SpeedLimiterDownAction)" @onpointerup="HoldEnd"
+                            @onpointercancel="HoldEnd" @onpointerleave="HoldEnd"><span class="sw-label">−</span></button>
+                    <button class="sw cycle hold" title="@UiCatalog.SpeedLimiterUpAction (hold)"
+                            @onpointerdown="() => HoldStart(UiCatalog.SpeedLimiterUpAction)" @onpointerup="HoldEnd"
+                            @onpointercancel="HoldEnd" @onpointerleave="HoldEnd"><span class="sw-label">+</span></button>
+                </div>
+            </div>
             <div class="assist-frame">
-                @AssistToggle(UiCatalog.Decoupled)
+                @* Gear with one icon; position = colour, movement = arrow *@
+                @{ var gear = GearNow; }
+                <button class="sw @GearClass(gear)"
+                        title="@($"{UiCatalog.GearToggleAction} – {GearText(gear)}")"
+                        @onclick="() => ClickAsync(UiCatalog.GearToggleAction)">
+                    <PowerIcon Kind="gear-down" />
+                    <span class="sw-label">@UiCatalog.GearLabel(gear)</span>
+                    @MoveArrow(gear)
+                </button>
                 @* VTOL with an icon; while it moves, an arrow flashes in the direction of travel *@
                 @{ var vtol = DeployNow(UiCatalog.Vtol.StatePath); var vst = StateOf(UiCatalog.Vtol); var vact = UiCatalog.Vtol.ActionFor(vst); }
                 <button class="sw @VtolClass(vtol) @(IsPending(UiCatalog.Vtol, vst) ? "pending" : "")"
@@ -109,85 +133,154 @@ else if (inShip)
                     <span class="sw-label">VTOL</span>
                     @MoveArrow(vtol)
                 </button>
-                @* Gear with two icons (up/down); while it moves, an arrow flashes in the direction of travel *@
-                @{ var gear = GearNow; }
-                <button class="sw @GearClass(gear)"
-                        title="@($"{UiCatalog.GearToggleAction} – {GearText(gear)}")"
-                        @onclick="() => ClickAsync(UiCatalog.GearToggleAction)">
-                    @* One icon; position = colour, movement = arrow *@
-                    <PowerIcon Kind="gear-down" />
-                    <span class="sw-label">@UiCatalog.GearLabel(gear)</span>
-                    @MoveArrow(gear)
-                </button>
+                @AssistToggle(UiCatalog.CruiseMode)
+                @AssistToggle(UiCatalog.Decoupled)
                 @* Lights: toggle only, state from lights_enabled [verified: recording 20261123-184924-PTU] *@
                 <ToggleButton Def="UiCatalog.Lights" State="State(UiCatalog.Lights.StatePath)" Armed="false" Pending="false" ShowState="false"
                               Enabled="true" OnClick="ClickAsync" />
             </div>
         </div>
 
-        @* Requests: next to the VTOL frame *@
-        <div class="assist-col extra-col col-requests">
+        @{ var opRaw = OperatorModeRaw; }
+        @* Next column: requests (ATC, Docking, Hail), below them the IFCS switches *@
+        <div class="assist-col extra-col col-ifcs">
             <div class="assist-frame">
-                <button class="sw @(DateTime.UtcNow < dockBlinkUntil ? "blink3" : "")"
-                        title="@UiCatalog.DockingRequestAction"
-                        @onclick="DockingRequestAsync">
-                    <PowerIcon Kind="radio" />
-                    <span class="sw-label">Docking</span>
-                </button>
                 <button class="sw @(DateTime.UtcNow < atcBlinkUntil ? "blink3" : "")"
                         title="@UiCatalog.AtcRequestAction"
                         @onclick="AtcRequestAsync">
                     <PowerIcon Kind="radio" />
                     <span class="sw-label">ATC</span>
                 </button>
-            </div>
-        </div>
-
-        @* Column 5: quantum travel and operator mode – display only (PTU 13273298 on) *@
-        <div class="assist-col extra-col col-info">
-            <div class="assist-frame">
-                @{ var qState = QuantumState; var qEta = UiCatalog.FormatEtaMinutes(QuantumEta); }
-                <div class="infobox @(qState is null ? "unknown" : "")" title="@UiCatalog.QuantumStatePath">
-                    <PowerIcon Kind="quantum" />
-                    <span class="info-text">
-                        <small class="muted">Quantum</small>
-                        <span class="info-val">@(qState ?? "—")</span>
-                        @if (qEta is not null)
-                        {
-                            <span class="info-sub">ETA @qEta</span>
-                        }
-                    </span>
-                </div>
-                @{ var opMode = OperatorMode; }
-                <div class="infobox @(opMode is null ? "unknown" : "")" title="@UiCatalog.OperatorModePath">
-                    <span class="info-text">
-                        <small class="muted">Operator mode</small>
-                        <span class="info-val">@(opMode ?? "—")</span>
-                    </span>
-                </div>
-            </div>
-        </div>
-
-        @* Far right: door buttons stacked *@
-        <div class="door-col">
-            @foreach (var d in UiCatalog.DoorActions)
-            {
-                var active = DoorState(d);
-                <button class="sw door @(active is null ? "unknown" : "off")"
-                        title="@d.Action"
-                        @onclick="() => ClickAsync(d.Action)">
-                    @* Sliding doors or padlock as the icon *@
-                    <PowerIcon Kind="@DoorIcon(d.Action)" />
-                    <span class="sw-text">
-                        <span class="sw-label">@d.Label</span>
-                        @* "state unknown"/"no state from game" removed; a known state stays *@
-                        @if (active is not null)
-                        {
-                            <span class="sw-state">@(active == true ? d.ActiveText : d.InactiveText)</span>
-                        }
-                    </span>
+                <button class="sw @(DateTime.UtcNow < dockBlinkUntil ? "blink3" : "")"
+                        title="@UiCatalog.DockingRequestAction"
+                        @onclick="DockingRequestAsync">
+                    <PowerIcon Kind="radio" />
+                    <span class="sw-label">Docking</span>
                 </button>
-            }
+                @ActionButton("Hail", UiCatalog.TargetHailAction, "hail")
+            </div>
+            <div class="assist-frame ifcs">
+                <div class="frame-head">IFCS</div>
+                @foreach (var t in UiCatalog.IfcsToggles.Where(t => t.Label != "Speed limiter"))
+                {
+                    @AssistToggle(t)
+                }
+            </div>
+        </div>
+
+        @* Right of IFCS: operator mode (buttons) *@
+        <div class="assist-col extra-col col-info">
+            <div class="assist-frame opmode">
+                @{ var opMode = OperatorMode; var navOn = StateOf(UiCatalog.NavMode) == true; } @* NAV: everything except the NAV button disabled (Alu, 18.12.) *@
+                <div class="frame-head" title="@UiCatalog.OperatorModePath">
+                    <small class="muted">Operator mode</small>
+                    <span class="@(opMode is null ? "muted" : "")">@(opMode ?? "—")</span>
+                </div>
+                <div class="opmode-cycle">
+                    <button class="sw cycle @FlashClass(UiCatalog.OperatorModeBackAction)" title="@UiCatalog.OperatorModeBackAction" disabled="@navOn"
+                            @onclick="() => FlashAsync(UiCatalog.OperatorModeBackAction)"><span class="sw-label">◀</span></button>
+                    <button class="sw cycle @FlashClass(UiCatalog.OperatorModeForwardAction)" title="@UiCatalog.OperatorModeForwardAction" disabled="@navOn"
+                            @onclick="() => FlashAsync(UiCatalog.OperatorModeForwardAction)"><span class="sw-label">▶</span></button>
+                </div>
+                @AssistToggle(UiCatalog.NavMode)
+                @foreach (var m in UiCatalog.OperatorModes.Where(m => !UiCatalog.HiddenOperatorModes.Contains(m.Label)))
+                {
+                    var active = opRaw?.EndsWith(m.ModeSuffix, StringComparison.Ordinal) == true;
+                    var modeClass = active ? "on" : opRaw is null ? "unknown" : "off";
+                    @if (m.Action is { } ma)
+                    {
+                        <button class="sw mode @modeClass @FlashClass(ma)" title="@ma" disabled="@navOn" @onclick="() => FlashAsync(ma)">
+                            <span class="sw-label">@m.Label</span>
+                        </button>
+                    }
+                    else
+                    {
+                        @* no action in the game – display only *@
+                        <button type="button" class="sw mode indicator @modeClass" disabled="@navOn" title="@($"{UiCatalog.OperatorModePath} – no action in the game")">
+                            <span class="sw-label">@m.Label</span>
+                        </button>
+                    }
+                }
+            </div>
+        </div>
+
+        @* Right of the operator mode: gimbal frame + turrets – replaced by the mining or salvage frame in that operator mode *@
+        @if (opRaw?.EndsWith("_MINING", StringComparison.Ordinal) == true)
+        {
+            <div class="assist-col extra-col col-work">
+                <div class="assist-frame work-frame">
+                    <div class="frame-head">Mining</div>
+                    @foreach (var b in UiCatalog.MiningActions)
+                    {
+                        @ActionButton(b.Label, b.Action, null)
+                    }
+                </div>
+            </div>
+        }
+        else if (opRaw?.EndsWith("_SALVAGE", StringComparison.Ordinal) == true)
+        {
+            <div class="assist-col extra-col col-work">
+                <div class="assist-frame work-frame work-2col">
+                    <div class="frame-head">Salvage</div>
+                    <div class="work-grid">
+                        @foreach (var b in UiCatalog.SalvageActions)
+                        {
+                            @ActionButton(b.Label, b.Action, null)
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            @* Gimbal frame, right of it the turrets *@
+            <div class="assist-col extra-col col-gimbal">
+                <div class="assist-frame">
+                    @AssistToggle(UiCatalog.GimbalLock)
+                    @AssistToggle(UiCatalog.StaggeredFire)
+                    @AssistToggle(AdvancedHudNow)
+                    @AssistToggle(UiCatalog.MagnifiedUi)
+                    @AssistToggle(UiCatalog.PrecisionLines)
+                    @* Pips: three switches, only in SCM – disabled in NAV *@
+                    @{ var pipsEnabled = StateOf(UiCatalog.NavMode) != true; }
+                    @foreach (var p in UiCatalog.PipToggles)
+                    {
+                        @AssistToggle(p, pipsEnabled)
+                    }
+                </div>
+            </div>
+            <div class="assist-col extra-col col-turret">
+                <div class="assist-frame">
+                    @for (var i = 0; i < UiCatalog.RemoteTurretActions.Count; i++)
+                    {
+                        var a = UiCatalog.RemoteTurretActions[i];
+                        var no = i + 1;
+                        <button class="sw turret" title="@a" @onclick="() => ClickAsync(a)">
+                            @* Turret icon before the label *@
+                            <span class="sw-head"><PowerIcon Kind="turret" /><span class="sw-label">Turret @no</span></span>
+                        </button>
+                    }
+                </div>
+            </div>
+        }
+
+        @* Far right: doors, door locks, port locks – blue = open/unlocked, grey = closed/locked *@
+        <div class="door-col">
+            <div class="assist-frame">
+                @foreach (var d in UiCatalog.DoorToggles.Where(d => !UiCatalog.HiddenDoorKeys.Contains(d.Key)))
+                {
+                    var (blue, fromGame) = DoorBlue(d);
+                    var action = blue == true ? d.GreyAction : d.BlueAction;
+                    var assumed = blue is not null && !fromGame;
+                    var doorClass = (blue switch { true => "blue", false => "off", _ => "unknown" }) + (assumed ? " assumed" : "");
+                    var doorTitle = assumed ? action + " – last command, no state from the game" : action;
+                    var doorLabel = blue switch { true => d.BlueLabel, false => d.GreyLabel, _ => DoorUnknownLabel(d) };
+                    <button class="sw door @doorClass" title="@doorTitle" @onclick="() => DoorClickAsync(d, action)">
+                        <PowerIcon Kind="@(blue == true ? d.BlueIcon : d.GreyIcon)" />
+                        <span class="sw-label">@doorLabel</span>
+                    </button>
+                }
+            </div>
         </div>
     </div>
 }
@@ -204,6 +297,7 @@ else
                     }
                 </div>
             </div>
+            @CrimeStatBox()
             @if (onFoot)
             {
                 @* On foot, stacked: Breathable, frame with heart rate/radiation/temperatures, aUEC *@
@@ -222,7 +316,6 @@ else
                     <span class="pbox-uec">@Uec</span>
                     <small class="muted">aUEC</small>
                 </div>
-                @ServerFpsBox()
             }
         </aside>
 
@@ -237,7 +330,7 @@ else
                             <h2>@g.Label</h2>
                             @foreach (var e in g.Actions)
                             {
-                                <button class="sw emote @EmoteBlinkClass(e)" title="@e" @onclick="() => EmoteAsync(e)">
+                                <button class="sw emote @FlashClass(e)" title="@e" @onclick="() => FlashAsync(e)">
                                     @UiCatalog.ActionLabel(e)
                                 </button>
                             }
@@ -266,27 +359,115 @@ else
 }
 
 @code {
-    private RenderFragment AssistToggle(ToggleDef t)
+    private RenderFragment AssistToggle(ToggleDef t) => AssistToggle(t, true);
+
+    private RenderFragment AssistToggle(ToggleDef t, bool enabled)
     {
         var st = StateOf(t);
         var action = t.ActionFor(st);
         // without on/off or "view only" – the colour shows the state
         return @<ToggleButton Def="t" State="st" Armed="false" Pending="IsPending(t, st)" ShowState="false"
-                              Enabled="true" OnClick="a => ClickToggleAsync(t, st, a)" />;
+                              Enabled="enabled" OnClick="a => ClickToggleAsync(t, st, a)" />;
+    }
+
+    // ---- CrimeStat, doors, plain action buttons (18.12.) ----
+
+    // CrimeStat as a box below the HP frame: 0 neutral, 1–2 yellow, 3–5 red; "—" without player data
+    private RenderFragment CrimeStatBox()
+    {
+        int? level = Hub.Snapshot.TryGetValue(UiCatalog.CrimeStatPath, out var v) ? Convert.ToInt32(v, CultureInfo.InvariantCulture)
+            : Hub.SnapshotMessages.Contains("actor.state") ? 0 : null;
+        var cls = level switch { null => "", 0 => "cs-0", <= 2 => "cs-low", _ => "cs-high" };
+        return @<div class="panel pbox crimestat @cls" title="@UiCatalog.CrimeStatPath">
+            <span class="pbox-uec">@(level?.ToString(CultureInfo.InvariantCulture) ?? "—")</span>
+            <small class="muted">crimestat</small>
+        </div>;
+    }
+
+    private string? OperatorModeRaw =>
+        Hub.Snapshot.TryGetValue(UiCatalog.OperatorModePath, out var v) && v.ToString() is { Length: > 0 } s
+        && !s.EndsWith("_UNSPECIFIED", StringComparison.Ordinal) ? s : null;
+
+    // Door state: from the game if it sends one, otherwise the last command (fromGame = false); null = unknown
+    private (bool? Blue, bool FromGame) DoorBlue(DoorToggleDef d)
+    {
+        if (d.StatePath is not null && d.BlueSuffix is not null
+            && Hub.Snapshot.TryGetValue(d.StatePath, out var v) && v.ToString() is { Length: > 0 } s
+            && !s.EndsWith("_UNSPECIFIED", StringComparison.Ordinal))
+            return (s.EndsWith(d.BlueSuffix, StringComparison.Ordinal), true);
+        return Hub.LastCommanded.TryGetValue(d.Key, out var last) ? (last, false) : (null, false);
+    }
+
+    private static string DoorUnknownLabel(DoorToggleDef d) => d.Key switch
+    {
+        "doors" => "Doors",
+        "doorlocks" => "Door locks",
+        _ => "Port locks",
+    };
+
+    private async Task DoorClickAsync(DoorToggleDef d, string action)
+    {
+        if (await TriggerAsync(action))
+            Hub.LastCommanded[d.Key] = action == d.BlueAction;
+    }
+
+    // Plain button without a state: flashes green 2× after a tap (like emotes)
+    private RenderFragment ActionButton(string label, string action, string? icon) =>
+        @<button class="sw @FlashClass(action) @(IsArmed(action) ? "armed" : "")" title="@action" @onclick="() => FlashAsync(action)">
+            @if (icon is not null) { <PowerIcon Kind="@icon" /> }
+            <span class="sw-label">@(IsArmed(action) ? "Confirm: " : "")@label</span>
+        </button>;
+
+    // ---- IFCS, pips, hold (18.12.) ----
+
+
+    // Advanced HUD: the game has one value per master mode
+    private ToggleDef AdvancedHudNow =>
+        UiCatalog.AdvancedHud with { StatePath = StateOf(UiCatalog.NavMode) == true ? UiCatalog.AdvancedHudNavPath : UiCatalog.AdvancedHudScmPath };
+
+    // Hold − / +: repeat the action every 125 ms (hold_ms 125) until released; at most 30 s (Alu, 18.12.)
+    private CancellationTokenSource? holdCts;
+
+    private void HoldStart(string action)
+    {
+        HoldEnd();
+        if (!CanTrigger(action)) return;
+        var cts = holdCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    await Hub.TriggerAsync(action, 125);
+                    await Task.Delay(125, cts.Token);
+                }
+            }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    private void HoldEnd()
+    {
+        holdCts?.Cancel();
+        holdCts = null;
+    }
+
+    public override void Dispose()
+    {
+        HoldEnd();
+        base.Dispose();
     }
 
     // ---- Fields from PTU 13273298 on ----
 
-    // Server FPS as a box like aUEC: whole number, "—" without a value
-    private RenderFragment ServerFpsBox() =>
-        @<div class="panel pbox" title="@UiCatalog.ServerFpsPath">
-            <span class="pbox-uec">@ServerFps</span>
-            <small class="muted">server fps</small>
-        </div>;
+    private string? QuantumStateRaw =>
+        Hub.Snapshot.TryGetValue(UiCatalog.QuantumStatePath, out var v) && v.ToString() is { Length: > 0 } s
+        && !s.EndsWith("_UNSPECIFIED", StringComparison.Ordinal) ? s : null;
 
-    private string ServerFps =>
-        Hub.Snapshot.TryGetValue(UiCatalog.ServerFpsPath, out var v) && Convert.ToDouble(v, CultureInfo.InvariantCulture) is var n
-        && !UiCatalog.IsNoValue(n) ? n.ToString("0", CultureInfo.InvariantCulture) : "—";
+    private string? QuantumSpool =>
+        Hub.Snapshot.TryGetValue(UiCatalog.QuantumSpoolPath, out var v) && Convert.ToDouble(v, CultureInfo.InvariantCulture) is var r
+        && !UiCatalog.IsNoValue(r) ? Math.Floor(Math.Clamp(r, 0, 1) * 100).ToString("0", CultureInfo.InvariantCulture) : null;
 
     private string? QuantumState =>
         Hub.Snapshot.TryGetValue(UiCatalog.QuantumStatePath, out var v) ? UiCatalog.QuantumStateText(v.ToString()) : null;
@@ -322,15 +503,6 @@ else
     };
 
     private static string VtolClass(GearState? g) => GearClass(g);
-
-    // Icon for door/port buttons
-    private static string DoorIcon(string action) => action switch
-    {
-        "v_open_all_doors" => "door-open",
-        "v_close_all_doors" => "door-closed",
-        _ when action.StartsWith("v_unlock", StringComparison.Ordinal) => "lock-open",
-        _ => "lock-closed",
-    };
 
     // Deployment state (same enum as the gear) [verified: schema VehicleComponentDeploymentState]
     private GearState? DeployNow(string? path) =>
@@ -370,11 +542,17 @@ else
     private DateTime emoteBlinkUntil;
     private bool emoteBlinkAlt;
 
-    private string EmoteBlinkClass(string action) =>
+    private string FlashClass(string action) =>
         action == emoteBlink && DateTime.UtcNow < emoteBlinkUntil ? (emoteBlinkAlt ? "blink2b" : "blink2a") : "";
 
-    private async Task EmoteAsync(string action)
+    private async Task FlashAsync(string action)
     {
+        // first tap on a dangerous action only arms it – no flash then
+        if (UiCatalog.IsDangerous(action) && !IsArmed(action))
+        {
+            await TriggerAsync(action);
+            return;
+        }
         emoteBlink = action;
         emoteBlinkUntil = DateTime.UtcNow.AddSeconds(1.3);
         emoteBlinkAlt = !emoteBlinkAlt;
@@ -452,16 +630,11 @@ else
     /// <summary>bool field; proto3 omits false: parent message present and field missing = false.</summary>
     private bool? State(string? path)
     {
-        if (path is null || !Hub.SnapshotMessages.Contains(Parent(path))) return null;
+        if (path is null) return null;
+        // Availability (…​.active): proto3 omits the whole message when enabled and active are false → check the message above it
+        var parent = path.EndsWith(".active", StringComparison.Ordinal) ? Parent(Parent(path)) : Parent(path);
+        if (!Hub.SnapshotMessages.Contains(parent)) return null;
         return Hub.Snapshot.TryGetValue(path, out var v) && v is true;
-    }
-
-    private bool? DoorState(DoorDef d)
-    {
-        if (d.StatePath is null || d.ActiveValue is null) return null;
-        if (!Hub.Snapshot.TryGetValue(d.StatePath, out var v) || v.ToString() is not { Length: > 0 } s) return null;
-        if (s.EndsWith("_UNSPECIFIED", StringComparison.Ordinal)) return null;
-        return s.EndsWith(d.ActiveValue, StringComparison.Ordinal);
     }
 
     // ---- Actions ----
@@ -478,7 +651,7 @@ else
     /// <summary>Triggers; true = the game accepted the action.
     /// All buttons are always enabled. If the action is not available (no connection, not in game,
     /// action missing) or the game rejects it, nothing happens – no message, no error.</summary>
-    private async Task<bool> TriggerAsync(string? action)
+    private async Task<bool> TriggerAsync(string? action, uint? holdMs = null)
     {
         if (action is null || busy || !CanTrigger(action)) return false;
         if (UiCatalog.IsDangerous(action) && !IsArmed(action))
@@ -494,7 +667,7 @@ else
         busy = true;
         try
         {
-            var r = await Hub.TriggerAsync(action, null, armedAction == action ? confirmation : null);
+            var r = await Hub.TriggerAsync(action, holdMs, armedAction == action ? confirmation : null);
             if (!r.Ok) return false;
             Messages.Set($"{UiCatalog.ActionLabel(action)}: {UiCatalog.ShortEnum(r.Status, "TriggerGameActionStatus")} {r.Message}".TrimEnd(),
                 r.Ok ? UiMessageKind.Ok : UiMessageKind.Fail, TimeSpan.FromSeconds(15),

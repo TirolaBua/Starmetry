@@ -86,6 +86,8 @@
         }
         @* Full screen; app.js only shows the button if the browser supports it.
            Left of ☾/☀ *@
+        @* Server frame rate next to the full-screen button (Alu, 18.12.) *@
+        <span class="srvfps" title="@UiCatalog.ServerFpsPath">server fps: @ServerFps</span>
         <button type="button" class="btn small fs" data-fullscreen title="Full screen">⛶</button>
         @* The awake button is in Settings at the top right; the channel badge was removed (see Raw data → Channels) *@
     </header>
@@ -131,6 +133,10 @@
         askUpdate = false;
         _ = Updates.InstallAsync();
     }
+
+    private string ServerFps =>
+        Hub.Snapshot.TryGetValue(UiCatalog.ServerFpsPath, out var v) && Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture) is var n
+        && !UiCatalog.IsNoValue(n) ? n.ToString("0", System.Globalization.CultureInfo.InvariantCulture) : "—";
 
     private static string ShortNotes(string notes) => notes.Length <= 1500 ? notes.Trim() : notes[..1500].TrimEnd() + " …";
     private string? _announced;

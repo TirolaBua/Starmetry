@@ -1,4 +1,4 @@
-@* Icons of the Live buttons – own SVGs, some modelled on the icons in the game.
+﻿@* Icons of the Live buttons – own SVGs, some modelled on the icons in the game.
    Colour = currentColor. Unknown kind → empty placeholder of the same size. *@
 <span class="power-icon" aria-hidden="true">
     @switch (Kind)
@@ -94,6 +94,18 @@
         case "chain-broken":
             @* Decoupled: chain broken *@
             <svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2"><path d="M9.6 15.6 6.4 18a3.6 3.6 0 0 1-4.2-5.8l3.4-2.4"/><path d="M14.4 8.4l3.2-2.4a3.6 3.6 0 0 1 4.2 5.8l-3.4 2.4"/></g><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><path d="M10.6 5.4 9.8 3"/><path d="M13.4 18.6l.8 2.4"/><path d="M8 7.6 5.6 6.6"/><path d="M16 16.4l2.4 1"/></g></svg>
+            break;
+        case "staggered":
+            @* Staggered fire: three shots offset in time *@
+            <svg viewBox="0 0 24 24"><g fill="currentColor"><rect x="2" y="4" width="9" height="3" rx="1.5"/><rect x="7.5" y="10.5" width="9" height="3" rx="1.5"/><rect x="13" y="17" width="9" height="3" rx="1.5"/></g></svg>
+            break;
+        case "hail":
+            @* Hail: speech bubble *@
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 3.5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 4v-4H4a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2z"/><g style="fill: var(--icon-cut, #2a3038)"><circle cx="7.5" cy="10.5" r="1.5"/><circle cx="12" cy="10.5" r="1.5"/><circle cx="16.5" cy="10.5" r="1.5"/></g></svg>
+            break;
+        case "cruise":
+            @* Cruise mode: cruise ship (hull, two decks, funnel, waterline) *@
+            <svg viewBox="0 0 24 24"><g fill="currentColor"><path d="M1.6 13.6h20.8l-2.6 5.2H4.6z"/><rect x="5" y="10.4" width="13.4" height="2.4" rx=".4"/><rect x="7" y="7.6" width="8.6" height="2.2" rx=".4"/><path d="M15.4 3.6h2.4l-.6 3.4h-1.8z"/></g><g style="fill: var(--icon-cut, #2a3038)"><rect x="6.2" y="14.8" width="1.6" height="1.4" rx=".3"/><rect x="9.2" y="14.8" width="1.6" height="1.4" rx=".3"/><rect x="12.2" y="14.8" width="1.6" height="1.4" rx=".3"/><rect x="15.2" y="14.8" width="1.6" height="1.4" rx=".3"/></g><path d="M1.6 21.2c1.4 0 1.4-.8 2.8-.8s1.4.8 2.8.8 1.4-.8 2.8-.8 1.4.8 2.8.8 1.4-.8 2.8-.8 1.4.8 2.8.8 1.4-.8 2.8-.8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
             break;
         case "crosshair":
             @* Gimbal lock: crosshair *@
