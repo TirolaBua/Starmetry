@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Text;
 
@@ -17,6 +18,12 @@ public sealed class UserCfg
     public const string ServerPort = "grpc.client.server.port";       // PTU 5.0
     public const string ServerAddress = "grpc.client.server.address"; // LIVE 4.10
     public const string ServerEnabled = "grpc.client.server.enabled"; // LIVE 4.10 / HOTFIX: turns telemetry on
+    /// <summary>
+    /// 5.0 RC1 (PTU 13459838) and later [verified: help text in StarCitizen.exe]: clients send
+    /// "authorization: Bearer &lt;passphrase&gt;", up to 128 characters. Empty while telemetry is on:
+    /// the game generates one and saves it in the profile.
+    /// </summary>
+    public const string TelemetryPassphrase = "server.game.telemetry.passphrase";
 
     private readonly Dictionary<string, string> _values;
 
@@ -75,6 +82,9 @@ public sealed class UserCfg
     }
 
     public string? Get(string key) => _values.TryGetValue(key, out var v) ? v : null;
+
+    /// <summary>Passphrase from USER.cfg, null if missing or empty. Surrounding quotes are removed.</summary>
+    public string? Passphrase => Get(TelemetryPassphrase) is { } v && v.Trim('"', '\'').Trim() is { Length: > 0 } t ? t : null;
 
     /// <summary>
     /// Telemetry turned on? PTU 5.0: server.game.telemetry.enabled;
@@ -175,10 +185,71 @@ public static partial class TelemetrySetup
         new("GameTelemetryTriggerActions", "1"),
     ];
 
+    // ---------- Passphrase (5.0 RC1+) ----------
+
+    /// <summary>Max. length the game accepts [verified: help text in StarCitizen.exe].</summary>
+    public const int MaxPassphraseLength = 128;
+
+    /// <summary>
+    /// New random passphrase: "starmetry-" + 4 groups of 5 characters (a-z, 0-9).
+    /// Only printable ASCII, so it is valid in an HTTP/2 header [verified: the game's own check rejects tabs and non-ASCII].
+    /// </summary>
+    public static string GeneratePassphrase()
+    {
+        const string alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
+        var groups = Enumerable.Range(0, 4).Select(_ => new string(Enumerable.Range(0, 5)
+            .Select(_ => alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)]).ToArray()));
+        return "starmetry-" + string.Join('-', groups);
+    }
+
+    /// <summary>A passphrase can be sent as a header value: 1–128 characters, printable ASCII (space allowed).</summary>
+    public static bool IsSendable(string? passphrase) =>
+        passphrase is { Length: > 0 and <= MaxPassphraseLength } && passphrase.All(c => c >= 0x20 && c < 0x7F);
+
+    /// <summary>
+    /// Passphrase for the connection to this channel: USER.cfg first; otherwise an attribute in attributes.xml
+    /// whose name contains "passphrase" [guess: the game saves its generated one "in the profile",
+    /// attribute name not known]. Null if none is found.
+    /// </summary>
+    public static string? FindPassphrase(string channelDir)
+    {
+        try
+        {
+            if (UserCfg.Load(channelDir).Passphrase is { } p) return p;
+            var attrPath = Path.Combine(channelDir, AttributesRelativePath);
+            if (!File.Exists(attrPath)) return null;
+            foreach (Match m in AttrRegex().Matches(File.ReadAllText(attrPath)))
+            {
+                if (m.Groups["n"].Value.Contains("passphrase", StringComparison.OrdinalIgnoreCase) && m.Groups["v"].Value.Length > 0)
+                    return System.Net.WebUtility.HtmlDecode(m.Groups["v"].Value);
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return null;
+    }
+
+    /// <summary>Keys that are wrong in this generation and are removed: 5.0 no longer knows grpc.client.server.address [verified: StarCitizen.exe 13459838].</summary>
+    public static IReadOnlyList<string> ObsoleteCfgKeysFor(string channelName, BuildManifest? manifest = null) =>
+        UsesTelemetry5(channelName, manifest) ? [UserCfg.ServerAddress] : [];
+
+    /// <summary>
+    /// All wanted USER.cfg keys including the passphrase (5.0 only). An existing passphrase is kept;
+    /// otherwise a new one is generated.
+    /// </summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> CfgKeysWithPassphrase(string channelName, BuildManifest? manifest, string cfgContent)
+    {
+        var keys = CfgKeysFor(channelName, manifest).ToList();
+        if (UsesTelemetry5(channelName, manifest))
+            keys.Add(new(UserCfg.TelemetryPassphrase, UserCfg.Parse(cfgContent).Passphrase ?? GeneratePassphrase()));
+        return keys;
+    }
+
     // ---------- USER.cfg ----------
 
     /// <summary>Sets the keys in the text. Returns the new text and the changed keys.</summary>
-    public static (string Content, IReadOnlyList<string> Changed) ApplyCfg(string content, IReadOnlyList<KeyValuePair<string, string>> wanted)
+    public static (string Content, IReadOnlyList<string> Changed) ApplyCfg(string content, IReadOnlyList<KeyValuePair<string, string>> wanted,
+        IReadOnlyCollection<string>? remove = null)
     {
         var nl = content.Contains("\r\n", StringComparison.Ordinal) || content.Length == 0 ? "\r\n" : "\n";
         var lines = content.Length == 0 ? new List<string>() : content.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
@@ -190,6 +261,12 @@ public static partial class TelemetrySetup
         for (var i = 0; i < lines.Count; i++)
         {
             if (ParseCfgLine(lines[i]) is not { } kv) continue;
+            if (remove is not null && remove.Contains(kv.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                lines.RemoveAt(i--);
+                if (!changed.Contains(kv.Key)) changed.Add(kv.Key);
+                continue;
+            }
             var w = wanted.FirstOrDefault(x => string.Equals(x.Key, kv.Key, StringComparison.OrdinalIgnoreCase));
             if (w.Key is null) continue;
             seen.Add(w.Key);
@@ -211,6 +288,20 @@ public static partial class TelemetrySetup
     {
         var cfg = UserCfg.Parse(content);
         return wanted.Where(w => cfg.Get(w.Key) != w.Value).Select(w => w.Key).ToList();
+    }
+
+    /// <summary>
+    /// Like <see cref="MissingCfg(string, IReadOnlyList{KeyValuePair{string, string}})"/> for a channel:
+    /// in 5.0 also a missing/empty passphrase and leftover 4.x keys count.
+    /// </summary>
+    public static IReadOnlyList<string> MissingCfg(string content, string channelName, BuildManifest? manifest)
+    {
+        var missing = MissingCfg(content, CfgKeysFor(channelName, manifest)).ToList();
+        if (!UsesTelemetry5(channelName, manifest)) return missing;
+        var cfg = UserCfg.Parse(content);
+        if (cfg.Passphrase is null) missing.Add(UserCfg.TelemetryPassphrase);
+        missing.AddRange(ObsoleteCfgKeysFor(channelName, manifest).Where(k => cfg.Get(k) is not null).Select(k => k + " (obsolete)"));
+        return missing;
     }
 
     private static KeyValuePair<string, string>? ParseCfgLine(string raw)
@@ -286,7 +377,7 @@ public static partial class TelemetrySetup
             var attrExists = File.Exists(attrPath);
             var attrKeys = AttributeKeysFor(channel);
             return new ChannelSetupResult(channel.Name,
-                MissingCfg(cfg, CfgKeysFor(channel)),
+                MissingCfg(cfg, channel.Name, channel.Manifest),
                 attrExists,
                 attrExists && attrKeys.Count > 0 ? MissingAttributes(File.ReadAllText(attrPath), attrKeys) : []);
         }
@@ -307,7 +398,8 @@ public static partial class TelemetrySetup
             var cfgPath = Path.Combine(channel.Directory, UserCfg.FileName);
             var cfgExists = File.Exists(cfgPath);
             var cfg = cfgExists ? File.ReadAllText(cfgPath) : "";
-            var (newCfg, cfgChanged) = ApplyCfg(cfg, CfgKeysFor(channel));
+            var (newCfg, cfgChanged) = ApplyCfg(cfg, CfgKeysWithPassphrase(channel.Name, channel.Manifest, cfg),
+                ObsoleteCfgKeysFor(channel.Name, channel.Manifest));
             if (cfgChanged.Count > 0) WriteWithBackup(cfgPath, cfgExists, newCfg);
 
             var attrPath = Path.Combine(channel.Directory, AttributesRelativePath);

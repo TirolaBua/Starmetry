@@ -217,6 +217,97 @@ public class SetupLiveTests
             tmp.Delete(true);
         }
     }
+
+    private static string MakePtu(DirectoryInfo tmp, string branch = "sc-alpha-5.0.0")
+    {
+        var dir = Path.Combine(tmp.FullName, "PTU");
+        Directory.CreateDirectory(Path.Combine(dir, "Bin64"));
+        File.WriteAllText(Path.Combine(dir, "Bin64", "StarCitizen.exe"), "x");
+        File.WriteAllText(Path.Combine(dir, "build_manifest.id"), "{ \"Data\": { \"Branch\": \"" + branch + "\", \"RequestedP4ChangeNum\": \"13459838\" } }");
+        return dir;
+    }
+
+    [Fact]
+    public void Ptu5RepairsLeftover4xCfgAndAddsPassphrase()
+    {
+        var tmp = Directory.CreateTempSubdirectory("sct-chan-");
+        try
+        {
+            var dir = MakePtu(tmp);
+            // Alus PTU-USER.cfg on 18.12.2026: still the 4.x variant, game said "No services configured"
+            File.WriteAllText(Path.Combine(dir, "USER.cfg"), "grpc.client.server.enabled = 1\r\ngrpc.client.server.address = 127.0.0.1:2942\r\n");
+            var channel = Assert.Single(ChannelScanner.Scan(tmp.FullName));
+
+            var before = TelemetrySetup.Check(channel);
+            Assert.Contains(UserCfg.TelemetryEnabled, before.CfgMissing);
+            Assert.Contains(UserCfg.TelemetryPassphrase, before.CfgMissing);
+            Assert.Contains(UserCfg.ServerAddress + " (obsolete)", before.CfgMissing);
+
+            var r = TelemetrySetup.Enable(channel);
+            Assert.True(r.Ok, r.Error ?? string.Join(", ", r.CfgMissing));
+            var cfg = UserCfg.Load(dir);
+            Assert.Null(cfg.Get(UserCfg.ServerAddress));
+            Assert.Equal("2942", cfg.Get(UserCfg.ServerPort));
+            Assert.True(cfg.IsOn(UserCfg.TelemetryEnabled));
+            var pass = cfg.Passphrase;
+            Assert.True(TelemetrySetup.IsSendable(pass));
+            Assert.Equal(pass, TelemetrySetup.FindPassphrase(dir));
+            Assert.True(File.Exists(Path.Combine(dir, "USER.cfg.bak")));
+
+            // second run keeps the passphrase and changes nothing
+            var text = File.ReadAllText(Path.Combine(dir, "USER.cfg"));
+            Assert.True(TelemetrySetup.Enable(channel).Ok);
+            Assert.Equal(text, File.ReadAllText(Path.Combine(dir, "USER.cfg")));
+        }
+        finally
+        {
+            tmp.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void OwnPassphraseIsKept()
+    {
+        var cfg = "server.game.telemetry.passphrase = my own pass phrase!\r\n";
+        var keys = TelemetrySetup.CfgKeysWithPassphrase("PTU", null, cfg);
+        Assert.Contains(keys, k => k.Key == UserCfg.TelemetryPassphrase && k.Value == "my own pass phrase!");
+        Assert.DoesNotContain(TelemetrySetup.CfgKeysWithPassphrase("LIVE", null, ""), k => k.Key == UserCfg.TelemetryPassphrase);
+        Assert.Empty(TelemetrySetup.ObsoleteCfgKeysFor("LIVE"));
+    }
+
+    [Fact]
+    public void GeneratedPassphrasesAreSendableAndDifferent()
+    {
+        var a = TelemetrySetup.GeneratePassphrase();
+        var b = TelemetrySetup.GeneratePassphrase();
+        Assert.NotEqual(a, b);
+        Assert.Matches("^starmetry(-[a-z0-9]{5}){4}$", a);
+        Assert.True(TelemetrySetup.IsSendable(a));
+        Assert.False(TelemetrySetup.IsSendable("tab\there"));
+        Assert.False(TelemetrySetup.IsSendable("caf\u00e9"));
+        Assert.False(TelemetrySetup.IsSendable(new string('a', 129)));
+    }
+
+    [Fact]
+    public void PassphraseFallsBackToProfileAttribute()
+    {
+        var tmp = Directory.CreateTempSubdirectory("sct-chan-");
+        try
+        {
+            var dir = MakePtu(tmp);
+            Assert.Null(TelemetrySetup.FindPassphrase(dir));
+            var attr = Path.Combine(dir, TelemetrySetup.AttributesRelativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(attr)!);
+            File.WriteAllText(attr, "<Attributes Version=\"35\">\r\n <Attr name=\"GameTelemetryPassphrase\" value=\"amber-river-stone\"/>\r\n</Attributes>\r\n");
+            Assert.Equal("amber-river-stone", TelemetrySetup.FindPassphrase(dir));
+            File.WriteAllText(Path.Combine(dir, "USER.cfg"), "server.game.telemetry.passphrase = from-cfg\r\n");
+            Assert.Equal("from-cfg", TelemetrySetup.FindPassphrase(dir));
+        }
+        finally
+        {
+            tmp.Delete(true);
+        }
+    }
 }
 
 /// <summary>Testable parts of setup and uninstall.</summary>

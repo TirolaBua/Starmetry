@@ -21,11 +21,18 @@ public sealed class TelemetryClient : IDisposable
     private readonly CallInvoker _invoker;
     private readonly TelemetrySchema _schema;
 
+    private readonly Metadata? _headers;
+
     public string Address { get; }
 
-    public TelemetryClient(string host, int port, TelemetrySchema schema)
+    /// <summary>True if a passphrase is sent ("authorization: Bearer …", required from 5.0 RC1 on).</summary>
+    public bool SendsPassphrase => _headers is not null;
+
+    public TelemetryClient(string host, int port, TelemetrySchema schema, string? passphrase = null)
     {
         _schema = schema;
+        if (!string.IsNullOrEmpty(passphrase))
+            _headers = new Metadata { { "authorization", "Bearer " + passphrase } };
         Address = $"http://{host}:{port}";
         _channel = GrpcChannel.ForAddress(Address, new GrpcChannelOptions
         {
@@ -56,7 +63,7 @@ public sealed class TelemetryClient : IDisposable
         var md = _schema.FindMethod(TelemetrySchema.MethodStream)!;
         var request = ProtoEncoder.Encode(md.InputType, new Dictionary<string, object?>());
 
-        using var call = _invoker.AsyncServerStreamingCall(method, null, new CallOptions(cancellationToken: ct), request);
+        using var call = _invoker.AsyncServerStreamingCall(method, null, new CallOptions(headers: _headers, cancellationToken: ct), request);
         await foreach (var bytes in call.ResponseStream.ReadAllAsync(ct))
             yield return bytes;
     }
@@ -66,7 +73,7 @@ public sealed class TelemetryClient : IDisposable
         var method = MethodFor(TelemetrySchema.MethodListActions, MethodType.Unary);
         var md = _schema.FindMethod(TelemetrySchema.MethodListActions)!;
         var request = ProtoEncoder.Encode(md.InputType, new Dictionary<string, object?>());
-        var bytes = await _invoker.AsyncUnaryCall(method, null, new CallOptions(cancellationToken: ct, deadline: DateTime.UtcNow.AddSeconds(5)), request);
+        var bytes = await _invoker.AsyncUnaryCall(method, null, new CallOptions(headers: _headers, cancellationToken: ct, deadline: DateTime.UtcNow.AddSeconds(5)), request);
         var msg = ProtoDecoder.Decode(md.OutputType, bytes);
 
         var list = new List<TriggerableAction>();
@@ -91,7 +98,7 @@ public sealed class TelemetryClient : IDisposable
             ["action_name"] = actionName,
             ["hold_ms"] = holdMs,
         });
-        var bytes = await _invoker.AsyncUnaryCall(method, null, new CallOptions(cancellationToken: ct, deadline: DateTime.UtcNow.AddSeconds(5)), request);
+        var bytes = await _invoker.AsyncUnaryCall(method, null, new CallOptions(headers: _headers, cancellationToken: ct, deadline: DateTime.UtcNow.AddSeconds(5)), request);
         var msg = ProtoDecoder.Decode(md.OutputType, bytes);
         // proto3: status 0 (UNSPECIFIED) is omitted
         return new TriggerResult(msg.Get<string>("status") ?? "TRIGGER_GAME_ACTION_STATUS_UNSPECIFIED", msg.Get<string>("message") ?? "");

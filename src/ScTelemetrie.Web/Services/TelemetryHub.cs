@@ -393,6 +393,14 @@ public sealed class TelemetryHub : BackgroundService
                 if (stoppingToken.IsCancellationRequested) break;
                 continue;
             }
+            catch (Grpc.Core.RpcException ex) when (ex.StatusCode is Grpc.Core.StatusCode.Unauthenticated or Grpc.Core.StatusCode.PermissionDenied)
+            {
+                // 5.0 RC1+: the game checks "authorization: Bearer <passphrase>"
+                SetState(LinkState.Error, _client?.SendsPassphrase == true
+                    ? "The game rejected the passphrase. Open Settings → Connection to the game, turn on telemetry again and restart the game."
+                    : "The game needs a passphrase. Open Settings → Connection to the game, turn on telemetry and restart the game.");
+                _log.LogWarning("Telemetry rejected: {Status} {Detail}", ex.StatusCode, ex.Status.Detail);
+            }
             catch (Exception ex)
             {
                 SetState(LinkState.Error, ex.Message);
@@ -492,7 +500,7 @@ public sealed class TelemetryHub : BackgroundService
             return;
         }
 
-        _client = new TelemetryClient(settings.GameHost, Port, Schema);
+        _client = new TelemetryClient(settings.GameHost, Port, Schema, TelemetrySetup.FindPassphrase(channel.Directory));
         SetState(LinkState.Connecting, $"Connecting to {Endpoint} …");
 
         var first = true;

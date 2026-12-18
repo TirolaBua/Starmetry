@@ -14,10 +14,10 @@
                     <span>Star Citizen is not running right now.</span><br />
                 }
                 Target: <code>@Hub.Endpoint</code> (port from @Hub.PortSource). The stream only starts once the character has spawned.
-                @if (!(Hub.Channel.LoadUserCfg() is { Exists: true } cfg && cfg.TelemetryOn))
+                @if (TelemetrySetup.Check(Hub.Channel) is { CfgMissing.Count: > 0 } check)
                 {
                     <br />
-                    <span>Telemetry is not enabled in <code>@(Hub.Channel.Name)\USER.cfg</code> (PTU: <code>server.game.telemetry.enabled = 1</code>, LIVE/HOTFIX: <code>grpc.client.server.enabled = 1</code>).</span>
+                    <span>Telemetry is not fully set up in <code>@(Hub.Channel.Name)\USER.cfg</code> (@string.Join(", ", check.CfgMissing)). Open Settings → Connection to the game and turn it on, then restart the game.</span>
                 }
             </div>
         }

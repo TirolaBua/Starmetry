@@ -41,7 +41,7 @@
             else if (Hub.State != LinkState.Streaming && Hub.Channel is not null)
             {
                 @* Without a stream, not "please log in" – the game then has no telemetry server open *@
-                <strong class="noconn">no connection to game</strong>
+                <strong class="noconn" title="@Hub.StatusMessage">no connection to game</strong>
             }
             else if (!Hub.CharacterConnected)
             {
