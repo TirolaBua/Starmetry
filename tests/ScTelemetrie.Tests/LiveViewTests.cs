@@ -85,6 +85,29 @@ public class PlayerContextTests
         Assert.Equal(PlayerContext.OnFoot, t.Current);
         Assert.False(t.WaitingForVehicle);
     }
+
+    [Fact]
+    public void GroundVehicleWithoutVehiclePartStaysInShipMode()
+    {
+        // [verified, recording 20261222-182029-LIVE] Spartan: crew role 5 s after sitting down, never a vehicle part
+        var t = new PlayerContextTracker();
+        t.Update(T0, false, OnFoot);
+        for (var s = 1; s <= 5; s++) t.Update(T0.AddSeconds(s), false, Seated);
+        Assert.True(t.WaitingForVehicle);
+        for (var s = 6; s <= 300; s++)
+        {
+            t.Update(T0.AddSeconds(s), false, Seated, hasCrewRole: true);
+            Assert.Equal(PlayerContext.Ship, t.Current);
+            Assert.False(t.WaitingForVehicle);
+        }
+
+        // Getting out: the crew role goes first, ON_FOOT follows about 5 s later
+        for (var s = 301; s <= 305; s++) t.Update(T0.AddSeconds(s), false, Seated);
+        Assert.Equal(PlayerContext.Ship, t.Current);
+        t.Update(T0.AddSeconds(306), false, OnFoot);
+        t.Update(T0.AddSeconds(307), false, OnFoot);
+        Assert.Equal(PlayerContext.OnFoot, t.Current);
+    }
 }
 
 public class LiveCatalogTests

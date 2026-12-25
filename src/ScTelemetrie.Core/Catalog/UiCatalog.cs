@@ -292,6 +292,9 @@ public static class UiCatalog
             "v_ifcs_speed_limiter_on", "v_ifcs_speed_limiter_off"),
     ];
 
+    /// <summary>IFCS frame (Grav. comp., Wind compensation) in the ship view – hidden for now (Alu, 25.12.).</summary>
+    public static bool ShowIfcsFrame => false;
+
     /// <summary>
     /// Cruise mode (Alu, 18.12.): throttle swap normal ↔ sticky. Grey = off, green = on.
     /// [assumption] sticky throttle = cruise mode, state = ifcs_cruise_mode.active.

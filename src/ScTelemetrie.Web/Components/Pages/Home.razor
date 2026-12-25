@@ -20,12 +20,12 @@
 
 @if (Hub.CharacterConnected && LocationAndContract.ReadLocation(Hub.Snapshot, Hub.SnapshotMessages) is { } loc)
 {
-    @* Location across the full width; background = armistice zone (green) or not (red) *@
+    @* Jurisdiction on the left, location fills the rest (Alu, 19.12.); background = armistice zone (green) or not (red) *@
     var zone = loc.ArmisticeZone == true ? "zone-safe" : "zone-open";
     var zoneTitle = loc.ArmisticeZone == true ? "Armistice zone" : "No armistice zone";
     <div class="locbar">
-        <span class="loc-part loc-hier @zone" title="@zoneTitle · actor.state.location.hierarchy">@(loc.Hierarchy.Count > 0 ? string.Join(" › ", loc.Hierarchy) : "—")</span>
         <span class="loc-part loc-jur @zone" title="@zoneTitle · actor.state.location.jurisdiction">@(loc.Jurisdiction ?? "—")</span>
+        <span class="loc-part loc-hier @zone" title="@zoneTitle · actor.state.location.hierarchy">@(loc.Hierarchy.Count > 0 ? string.Join(" › ", loc.Hierarchy) : "—")</span>
     </div>
 }
 
@@ -159,13 +159,17 @@ else if (inShip)
                 </button>
                 @ActionButton("Hail", UiCatalog.TargetHailAction, "hail")
             </div>
-            <div class="assist-frame ifcs">
-                <div class="frame-head">IFCS</div>
-                @foreach (var t in UiCatalog.IfcsToggles.Where(t => t.Label != "Speed limiter"))
-                {
-                    @AssistToggle(t)
-                }
-            </div>
+            @* IFCS frame hidden for now (Alu, 25.12.) – UiCatalog.ShowIfcsFrame brings it back *@
+            @if (UiCatalog.ShowIfcsFrame)
+            {
+                <div class="assist-frame ifcs">
+                    <div class="frame-head">IFCS</div>
+                    @foreach (var t in UiCatalog.IfcsToggles.Where(t => t.Label != "Speed limiter"))
+                    {
+                        @AssistToggle(t)
+                    }
+                </div>
+            }
         </div>
 
         @* Right of IFCS: operator mode (buttons) *@
@@ -239,8 +243,8 @@ else if (inShip)
                     @AssistToggle(UiCatalog.GimbalLock)
                     @AssistToggle(UiCatalog.StaggeredFire)
                     @AssistToggle(AdvancedHudNow)
-                    @AssistToggle(UiCatalog.MagnifiedUi)
                     @AssistToggle(UiCatalog.PrecisionLines)
+                    @AssistToggle(UiCatalog.MagnifiedUi)
                     @* Pips: three switches, only in SCM – disabled in NAV *@
                     @{ var pipsEnabled = StateOf(UiCatalog.NavMode) != true; }
                     @foreach (var p in UiCatalog.PipToggles)

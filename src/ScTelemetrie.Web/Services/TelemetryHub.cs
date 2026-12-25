@@ -551,7 +551,8 @@ public sealed class TelemetryHub : BackgroundService
 
         var now = DateTime.UtcNow;
         _context.Update(now, SnapshotMessages.Contains("vehicle"),
-            frame.Values.TryGetValue("actor.state.locomotion", out var loco) ? loco.ToString() : null);
+            frame.Values.TryGetValue("actor.state.locomotion", out var loco) ? loco.ToString() : null,
+            frame.Values.ContainsKey("actor.state.crew_role"));
 
         foreach (var (k, v) in frame.Values)
         {

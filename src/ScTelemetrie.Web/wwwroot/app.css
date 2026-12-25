@@ -253,8 +253,8 @@ dd { margin: 0; }
 .sw.emote { min-height: 0; height: 3.04rem; }
 
 /* Ship: columns [values] [power] [doors] [assists] */
-/* All columns as wide as their content, the free width spread evenly between them → equal gaps (Alu, 18.12.) */
-.ship-layout { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; justify-content: space-between; column-gap: .5rem; row-gap: .6rem; align-items: start; }
+/* All columns as wide as their content; column widths and gaps: see the end of the file (Alu, 25.12.) */
+.ship-layout { display: grid; grid-auto-flow: column; grid-auto-columns: max-content; justify-content: start; column-gap: .5rem; row-gap: .6rem; align-items: start; }
 .door-col { display: flex; flex-direction: column; gap: .6rem; }
 .ship-left { display: flex; flex-direction: column; gap: .6rem; }
 .ship-left .panel { min-width: 8.4rem; }
@@ -729,7 +729,17 @@ main:has(.subtabs) { -webkit-user-select: text; user-select: text; -webkit-touch
 .ship-layout > .power-col { width: auto; }
 .power-col .assist-frame.readonly { margin-top: .1rem; }
 @media (max-width: 1000px) {
-    .ship-layout { grid-template-columns: max-content max-content max-content max-content max-content; }
+    .ship-layout { grid-template-columns: repeat(4, max-content) minmax(max-content, 1fr); }
 }
 .power-col .assist-frame.readonly { padding: .3rem; }
 .ship-layout .power-col .assist-frame.readonly .sw { width: calc(8.7rem - .6rem - 2px); }
+
+/* Fixed button width and fixed gaps in all columns; the last column (doors and ports) is aligned to the right edge (Alu, 25.12.) */
+@media (min-width: 1001px) {
+    .ship-layout { grid-template-columns: repeat(7, max-content) minmax(max-content, 1fr); }
+    .ship-layout:has(> .col-work) { grid-template-columns: repeat(6, max-content) minmax(max-content, 1fr); } /* mining/salvage: one column less */
+}
+.ship-layout > .door-col { justify-self: end; }
+@media (max-width: 1000px) {
+    .ship-layout > .col-info { justify-self: end; } /* portrait: below the doors, same column */
+}
