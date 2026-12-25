@@ -743,3 +743,10 @@ main:has(.subtabs) { -webkit-user-select: text; user-select: text; -webkit-touch
 @media (max-width: 1000px) {
     .ship-layout > .col-info { justify-self: end; } /* portrait: below the doors, same column */
 }
+
+/* Ship is being hit: the background flashes dark red 5x per second, 100 ms on, 100 ms off (Alu, 25.12.).
+   The layer lies behind the content; the header has its own background and stays unchanged. */
+.shell { isolation: isolate; }
+.hitflash { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: #611717; opacity: 0; }
+.hitflash.on { animation: hit-flash 200ms steps(1, end) infinite; }
+@keyframes hit-flash { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }

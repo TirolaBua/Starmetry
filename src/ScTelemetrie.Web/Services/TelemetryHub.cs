@@ -82,6 +82,9 @@ public sealed class TelemetryHub : BackgroundService
     /// <summary>Ship mode, but the vehicle part is still missing (e.g. Liberator: arrives a few seconds later).</summary>
     public bool WaitingForVehicle => _context.WaitingForVehicle;
 
+    /// <summary>Raised for every frame that reports a hit, see <see cref="HitAlert"/>.</summary>
+    public event Action? HitFrame;
+
     /// <summary>Channel whose StarCitizen.exe is running right now (null = none detected).</summary>
     public GameChannel? RunningChannel { get; private set; }
 
@@ -553,6 +556,7 @@ public sealed class TelemetryHub : BackgroundService
         _context.Update(now, SnapshotMessages.Contains("vehicle"),
             frame.Values.TryGetValue("actor.state.locomotion", out var loco) ? loco.ToString() : null,
             frame.Values.ContainsKey("actor.state.crew_role"));
+        if (frame.Values.TryGetValue(HitAlert.Path, out var hit) && HitAlert.IsSet(hit)) HitFrame?.Invoke();
 
         foreach (var (k, v) in frame.Values)
         {

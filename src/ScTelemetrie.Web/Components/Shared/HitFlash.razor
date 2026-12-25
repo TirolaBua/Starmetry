@@ -1,0 +1,35 @@
+﻿@* Hit warning: while the game reports a hit, the background flashes red 5x per second; the header stays as it is (Alu, 25.12.).
+   Own component, so that the page is not re-rendered. The flashing itself runs in the browser (app.css). *@
+@implements IDisposable
+@inject TelemetryHub Hub
+
+<div class="hitflash @(_on ? "on" : "")"></div>
+
+@code {
+    // One full flash; also bridges single frames without a hit in between [verified: recording 20261225-211358-LIVE]
+    private static readonly TimeSpan Hold = TimeSpan.FromMilliseconds(200);
+
+    private DateTime _lastHit;
+    private bool _on;
+    private bool _disposed;
+
+    private void OnHit() => _ = InvokeAsync(async () =>
+    {
+        _lastHit = DateTime.UtcNow;
+        if (_on || _disposed) return;
+        _on = true;
+        StateHasChanged();
+        while (!_disposed && _lastHit + Hold - DateTime.UtcNow is var rest && rest > TimeSpan.Zero)
+            await Task.Delay(rest);
+        _on = false;
+        if (!_disposed) StateHasChanged();
+    });
+
+    protected override void OnInitialized() => Hub.HitFrame += OnHit;
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Hub.HitFrame -= OnHit;
+    }
+}

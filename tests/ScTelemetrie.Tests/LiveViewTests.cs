@@ -551,3 +551,17 @@ public class LocationAndContractTests
     public void Remaining(int seconds, string expected) =>
         Assert.Equal(expected, LocationAndContract.FormatRemaining(TimeSpan.FromSeconds(seconds)));
 }
+
+public class HitAlertTests
+{
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("ANNUNCIATOR_STATE_UNSPECIFIED", false)]
+    [InlineData("ANNUNCIATOR_STATE_NOMINAL", false)]
+    [InlineData("ANNUNCIATOR_STATE_OFF", false)]
+    [InlineData("ANNUNCIATOR_STATE_MINOR_FLASHING", true)]
+    [InlineData("ANNUNCIATOR_STATE_MINOR_ON", true)]
+    [InlineData("ANNUNCIATOR_STATE_MAJOR_FLASHING", true)]
+    [InlineData("ANNUNCIATOR_STATE_MAJOR_ON", true)]
+    public void IsSet(string? value, bool expected) => Assert.Equal(expected, HitAlert.IsSet(value));
+}
